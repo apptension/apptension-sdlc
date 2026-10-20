@@ -48,14 +48,27 @@ Deviations get their own rows (`Issue tracker | Jira, project key ABC,
 site abc.atlassian.net`), so the next reader sees the deviation instead of
 inferring it from a hole.
 
+## Several Jira projects
+
+A repo that takes tickets from more than one project on the same site
+lists every key in the one row, the default project first:
+
+    | Issue tracker | Jira, project keys ABC and XYZ, site abc.atlassian.net |
+
+Three or more read `project keys ABC, DEF and XYZ`. A single-key row stays
+as written: it is the one-key case of the same row. Projects on two sites
+need two server entries, and this row records one site.
+
 ## The `E2E` row
 
 `E2E` is the one row whose value another skill's section owns. `e2e-setup`
 owns `### E2E bindings` (its `Location`, `Convention`, `Auth scheme`,
-`Linter` and `TypeScript` rows) and writes it directly. Setup fills `E2E`
-from that section's `Location` row, per [detect.md](detect.md#verification-and-e2e).
-The two sections share no rows, and each skill probes for its own heading
-before writing.
+`Linter` and `TypeScript` rows) and writes it directly. It also writes the
+spec dir into this section's `E2E` row, when that row exists, on a run that
+sets up or confirms a suite. Setup fills `E2E` from that section's `Location` row at step 1, per
+[detect.md](detect.md#verification-and-e2e), and writes `not adopted` or
+`unknown` from the gate's E2E question. The two sections share no other
+rows, and each skill probes for its own heading before writing.
 
 ## `Board` names a view
 
@@ -83,6 +96,15 @@ which `implement-issue` steps 4 and 10 move through, and the optional
 right side is the project's status, backticked because it matches Jira
 character for character. Under a GitHub tracker the moves are board
 columns recorded in `Board`.
+
+Under several project keys, one unprefixed set serves every key whose
+workflow shares those status names. Keys whose workflows differ get one set
+each, led by the key and separated by `;`:
+
+    | Tracker statuses | ABC: In progress → `In Progress`, In review → `Code Review`; XYZ: In progress → `Doing`, In review → none |
+
+A key with no set of its own, under a row whose sets are all prefixed,
+reads as the row absent for that key's tickets.
 
 | Value | Meaning |
 |---|---|

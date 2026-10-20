@@ -33,6 +33,7 @@ skips the regex, so only these questions resolve its missing values.
 |---|---|
 | Ambiguous evidence | `Jira evidence` first. `no` leaves `Issue tracker` GitHub-tracked and skips the other two |
 | Confident detection, carried row, or `yes` to the evidence question | `Jira site` when no site is recorded, and `Tracker statuses` when that row is absent or `unknown` |
+| Detection found a candidate second key | `Jira project keys` before `Tracker statuses`. A carried row never gets it: its keys are a human's |
 
 ```
 Jira evidence: commit history here has a few keys shaped like GA-12, not
@@ -47,6 +48,11 @@ makes is scoped to one site, and a call scoped to the wrong one reads or
 moves a ticket in another company's Jira. Name the site,
 your-company.atlassian.net, or your own custom domain if the Cloud instance
 has one, or press enter to leave it unknown.
+Jira project keys: commit history names ABC in 40 references and XYZ in
+12. Which projects does this repo take tickets from? A ticket from a
+project left out stops and asks for confirmation each time. List them
+with the default project first, for issues filed from here. (enter
+accepts ABC alone)
 Tracker statuses: Jira status names are the project's own, so this flow
 cannot guess them. Name the status this workflow puts started work into,
 and the one it puts work up for review into. "In Progress and Code
@@ -56,7 +62,14 @@ the status a planned ticket waits in before anyone implements it, such
 as Selected for Development. Press enter to leave the row unknown.
 ```
 
-The site becomes part of the `Issue tracker` value; the statuses fill
+Under more than one key, the `Tracker statuses` question adds one
+sentence: "If ABC and XYZ use different status names, give each its own
+set, as ABC: In Progress and Code Review; XYZ: Doing and none." One
+answer fills an unprefixed set; per-key answers fill one set per key, per
+[bindings.md](bindings.md#tracker-statuses).
+
+The site and the keys become part of the `Issue tracker` value, per
+[bindings.md](bindings.md#several-jira-projects); the statuses fill
 `Tracker statuses`. An answer fills the row, and no answer leaves it
 `unknown`. None of these stops setup.
 
@@ -67,7 +80,8 @@ repo uses nor which status the team treats as started or in review.
 ## The credential check
 
 When the session's Jira server is unambiguous (a server named `jira`, or a
-single matching tool), make one call once the project key is known:
+single matching tool), make one call per recorded key once the keys are
+known:
 
     jira_describe_project(projectKey: "<key>")
 
@@ -116,7 +130,7 @@ to Jira has no keys in its history yet, so detection would find nothing
 anyway. Tell the operator the two steps:
 
 1. Edit the `Issue tracker` row by hand to `Jira, project key <KEY>, site
-   <site>`.
+   <site>`, or `project keys <KEY> and <KEY>` for several projects.
 2. Re-run `setup`. The effective tracker is Jira, so it asks for the
    status names, checks the project key where a server answers, and
    composes `.mcp.json`.

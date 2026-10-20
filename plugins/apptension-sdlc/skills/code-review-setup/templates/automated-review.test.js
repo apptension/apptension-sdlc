@@ -7,6 +7,11 @@ const {
   countAutomatedReviews,
   postReview,
   resolveAddressedThreads,
+  criteriaComment,
+  linkedIssues,
+  upsertCriteriaComment,
+  publishCriteria,
+  CRITERIA_MARKER,
 } = require('./automated-review.%%EXT%%');
 
 const sha = 'a'.repeat(40);
@@ -238,7 +243,7 @@ test('does not treat a no-newline marker as a changed line', () => {
     review: { head_sha: sha, outcome: 'reviewed', summary: null, addressed_comment_ids: [], findings: [{ path: 'src/a.ts', line: 2, body: 'Not in the diff.', severity: null }] },
     headSha: sha,
     changedLines: changed,
-  }), { comments: [], body: 'Skipped findings outside the diff: `src/a.ts:2`', addressedCommentIds: [] });
+  }), { comments: [], body: 'Findings outside the diff:\n\n**`src/a.ts:2`**\nNot in the diff.', addressedCommentIds: [] });
 });
 
 test('treats deleted hunk content beginning with two dashes as deletion', () => {
@@ -256,7 +261,7 @@ test('treats deleted hunk content beginning with two dashes as deletion', () => 
     changedLines: changed,
   }), {
     comments: [{ path: 'query.sql', line: 2, body: 'Check the replacement.' }],
-    body: 'Skipped findings outside the diff: `query.sql:4`',
+    body: 'Findings outside the diff:\n\n**`query.sql:4`**\nThis line does not exist.',
     addressedCommentIds: [],
   });
 });
@@ -650,7 +655,7 @@ test('skips a finding outside every hunk and publishes the rest', () => {
     noFindingsSummary: 'No issues found',
   }), {
     comments: [{ path: 'src/a.ts', line: 2, body: 'Handle null.' }],
-    body: 'Two problems.\n\nSkipped findings outside the diff: `src/a.ts:99`, `missing.ts:1`',
+    body: 'Two problems.\n\nFindings outside the diff:\n\n**`src/a.ts:99`**\nOutside the diff.\n\n**`missing.ts:1`**\nFile not in the diff.',
     addressedCommentIds: [],
   });
 });
@@ -665,9 +670,22 @@ test('reports skipped findings when none of them survive', () => {
     noFindingsSummary: 'No issues found',
   }), {
     comments: [],
-    body: 'Skipped findings outside the diff: `missing.ts:1`',
+    body: 'Findings outside the diff:\n\n**`missing.ts:1`**\nOutside the diff.',
     addressedCommentIds: [],
   });
+});
+
+test('cuts a long note about findings outside the diff at 60,000 characters', () => {
+  // One finding body is capped at 10,000 characters, so it takes seven to pass the cap.
+  const findings = Array.from({ length: 7 }, (_, i) => ({ path: `missing-${i}.ts`, line: 1, body: String(i).repeat(10000), severity: null }));
+  const { body } = validateReview({
+    review: { head_sha: sha, outcome: 'reviewed', summary: null, addressed_comment_ids: [], findings },
+    headSha: sha,
+    changedLines: new Map(),
+  });
+  assert.equal(body.length, 60000 + '\n\n[truncated]'.length);
+  assert.ok(body.startsWith('Findings outside the diff:\n\n**`missing-0.ts:1`**\n0000'));
+  assert.ok(body.endsWith('\n\n[truncated]'));
 });
 
 test('accepts a head SHA the provider returned in upper case', () => {
@@ -677,4 +695,190 @@ test('accepts a head SHA the provider returned in upper case', () => {
     changedLines: new Map(),
     noFindingsSummary: 'No issues found',
   }), { comments: [], body: 'No issues found', addressedCommentIds: [] });
+});
+
+const criterion = (overrides = {}) => ({ issue: 479, criterion: 'Posts one comment', status: 'evidenced', evidence: ['src/a.js'], note: null, ...overrides });
+const renderCriteria = (criteria, { linkedIssues = [479], untrustedIssues = [], changedFiles = ['src/a.js', 'docs/x.md'] } = {}) =>
+  criteriaComment({ criteria, linkedIssues, untrustedIssues, changedFiles, headSha: sha });
+
+test('criteria comment starts with the marker and says it is advisory', () => {
+  const body = renderCriteria([criterion()]);
+  assert.ok(body.startsWith(`${CRITERIA_MARKER}\n**Acceptance criteria check** · advisory, never blocks this pull request`));
+  assert.match(body, /Checked at `aaaaaaa` against #479\./);
+});
+
+test('criteria comment skips with a reason when no issue is linked', () => {
+  const body = renderCriteria([criterion()], { linkedIssues: [] });
+  assert.match(body, /Skipped: this pull request links no issue\. Add `Closes #N` to the body to check its acceptance criteria\./);
+  assert.doesNotMatch(body, /\| Issue \|/);
+});
+
+test('criteria comment renders an evidenced criterion with its changed path', () => {
+  assert.match(renderCriteria([criterion()]), /\| #479 \| Posts one comment \| Evidenced \| `src\/a\.js` \|/);
+});
+
+test('criteria comment downgrades evidence that names only unchanged paths', () => {
+  const body = renderCriteria([criterion({ evidence: ['src/old.js'] })]);
+  assert.match(body, /\| Not evidenced \| Named `src\/old\.js`, which this pull request does not change\. \|/);
+});
+
+test('criteria comment downgrades an evidenced criterion that names no path', () => {
+  assert.match(renderCriteria([criterion({ evidence: [] })]), /\| Not evidenced \| Named no changed file\. \|/);
+});
+
+test('criteria comment keeps a not-evidenced note', () => {
+  assert.match(renderCriteria([criterion({ status: 'not_evidenced', evidence: [], note: 'No test covers the skip' })]), /\| Not evidenced \| No test covers the skip \|/);
+});
+
+test('criteria comment accepts a ./ prefixed changed path', () => {
+  assert.match(renderCriteria([criterion({ evidence: ['./docs/x.md'] })]), /\| Evidenced \| `docs\/x\.md` \|/);
+});
+
+test('criteria comment drops and counts entries for unlinked issues', () => {
+  const body = renderCriteria([criterion(), criterion({ issue: 12 })]);
+  assert.doesNotMatch(body, /\| #12 \|/);
+  assert.match(body, /Dropped 1 entry for an issue this pull request does not link\./);
+});
+
+test('criteria comment drops and counts malformed entries without throwing', () => {
+  const body = renderCriteria([criterion(), null, 'x', { issue: 479 }, criterion({ status: 'maybe' }), criterion({ evidence: 'src/a.js' })]);
+  assert.match(body, /Dropped 5 malformed entries\./);
+  assert.match(body, /\| #479 \| Posts one comment \|/);
+});
+
+test('criteria comment survives a missing criteria list', () => {
+  const body = renderCriteria(undefined);
+  assert.match(body, /The review output carried no readable criteria list\./);
+  assert.doesNotMatch(body, /No criteria came back/, 'a missing list says nothing about any one issue');
+});
+
+test('criteria comment says when no criteria came back for a linked issue', () => {
+  // Neutral on purpose: a failed issue read in the provider job also ends here,
+  // and the publisher cannot tell it from an issue without criteria.
+  assert.match(renderCriteria([], { linkedIssues: [479, 480] }), /No criteria came back for #479\.[\s\S]*No criteria came back for #480\./);
+});
+
+test('criteria comment names an issue it did not read because of its author', () => {
+  const body = renderCriteria([criterion()], { untrustedIssues: [12] });
+  assert.match(body, /\| #479 \| Posts one comment \|/);
+  assert.match(body, /Skipped #12: the check reads only issues opened by an owner, member or collaborator of this repository\./);
+});
+
+test('criteria comment checks nothing when every linked issue has an outside author', () => {
+  const body = renderCriteria([], { linkedIssues: [], untrustedIssues: [12] });
+  assert.match(body, /Skipped #12: the check reads only issues opened by an owner, member or collaborator/);
+  assert.doesNotMatch(body, /links no issue|Checked at|No criteria came back/);
+});
+
+test('criteria comment escapes table breakers and HTML comments', () => {
+  const body = renderCriteria([criterion({ criterion: 'a | b\nc <!-- hide', note: 'x' })]);
+  assert.match(body, /\| a \\\| b c &lt;!-- hide \|/);
+  assert.equal(body.split(CRITERIA_MARKER).length, 2, 'only the leading marker survives');
+});
+
+test('criteria comment keeps a pipe the model already escaped inside its cell', () => {
+  const body = renderCriteria([criterion({ criterion: 'a \\| b', note: 'x' })]);
+  assert.match(body, /\| a \\\\\\\| b \|/, 'an odd backslash run before the pipe keeps it inside the cell');
+});
+
+test('criteria comment truncates a body over the comment limit', () => {
+  const big = Array.from({ length: 50 }, (_, i) => criterion({ criterion: `c${i} ${'x'.repeat(990)}`, evidence: Array(10).fill('src/a.js'), note: 'n'.repeat(1000) }));
+  const body = renderCriteria(big);
+  assert.ok(body.length <= 65536);
+  assert.match(body, /Truncated to fit GitHub's comment limit\.$/);
+});
+
+function criteriaApi({ nodes = [], pages = [nodes], comments = [], graphqlError = null, writeError = null } = {}) {
+  const calls = { created: [], updated: [], cursors: [] };
+  const github = {
+    graphql: async (query, params) => {
+      if (graphqlError) throw new Error(graphqlError);
+      calls.cursors.push(params.cursor ?? null);
+      const index = calls.cursors.length - 1;
+      const hasNextPage = index + 1 < pages.length;
+      return { repository: { pullRequest: { closingIssuesReferences: {
+        pageInfo: { hasNextPage, endCursor: hasNextPage ? `cursor-${index}` : null },
+        nodes: pages[index] || [],
+      } } } };
+    },
+    paginate: async () => comments,
+    rest: { issues: {
+      listComments: 'listComments',
+      createComment: async (args) => { if (writeError) throw new Error(writeError); calls.created.push(args); },
+      updateComment: async (args) => { if (writeError) throw new Error(writeError); calls.updated.push(args); },
+    } },
+  };
+  return { github, calls };
+}
+
+test('linked issues keep only this repository, ignoring case, and split them by author', async () => {
+  const { github } = criteriaApi({ nodes: [
+    { number: 479, authorAssociation: 'MEMBER', repository: { nameWithOwner: 'Acme/Widgets' } },
+    { number: 480, authorAssociation: 'OWNER', repository: { nameWithOwner: 'acme/widgets' } },
+    { number: 481, authorAssociation: 'COLLABORATOR', repository: { nameWithOwner: 'acme/widgets' } },
+    { number: 12, authorAssociation: 'CONTRIBUTOR', repository: { nameWithOwner: 'acme/widgets' } },
+    { number: 5, authorAssociation: 'MEMBER', repository: { nameWithOwner: 'other-org/other-repo' } },
+    { number: 393, authorAssociation: 'NONE', author: { __typename: 'Bot', login: 'claude' }, repository: { nameWithOwner: 'acme/widgets' } },
+    { number: 13, authorAssociation: 'NONE', author: { __typename: 'User', login: 'claude' }, repository: { nameWithOwner: 'acme/widgets' } },
+    { number: 14, authorAssociation: 'NONE', author: { __typename: 'Bot', login: 'renovate' }, repository: { nameWithOwner: 'acme/widgets' } },
+  ] });
+  assert.deepEqual(await linkedIssues({ github, owner: 'acme', repo: 'widgets', pullNumber: 7 }), { checked: [393, 479, 480, 481], untrusted: [12, 13, 14] });
+});
+
+test('publish criteria names an outside-authored issue instead of checking it', async () => {
+  const { github, calls } = criteriaApi({ nodes: [{ number: 12, authorAssociation: 'NONE', repository: { nameWithOwner: 'o/r' } }] });
+  assert.equal(await publishCriteria({ github, owner: 'o', repo: 'r', pullNumber: 7, headSha: sha, criteria: [], changedFiles: [] }), true);
+  assert.match(calls.created[0].body, /Skipped #12: the check reads only issues opened by an owner, member or collaborator/);
+});
+
+test('linked issues read every page of closing references', async () => {
+  const issue = (number) => ({ number, authorAssociation: 'MEMBER', repository: { nameWithOwner: 'o/r' } });
+  const { github, calls } = criteriaApi({ pages: [[issue(1), issue(2)], [issue(30)], [issue(31)]] });
+  assert.deepEqual(await linkedIssues({ github, owner: 'o', repo: 'r', pullNumber: 7 }), { checked: [1, 2, 30, 31], untrusted: [] });
+  assert.deepEqual(calls.cursors, [null, 'cursor-0', 'cursor-1']);
+});
+
+test('upsert creates the criteria comment when none exists', async () => {
+  const { github, calls } = criteriaApi({ comments: [{ id: 1, user: { login: 'octocat' }, body: 'hi' }] });
+  assert.equal(await upsertCriteriaComment({ github, owner: 'o', repo: 'r', pullNumber: 7, body: `${CRITERIA_MARKER}\nnew` }), 'created');
+  assert.deepEqual(calls.created, [{ owner: 'o', repo: 'r', issue_number: 7, body: `${CRITERIA_MARKER}\nnew` }]);
+});
+
+test('upsert updates the bot comment carrying the marker', async () => {
+  const { github, calls } = criteriaApi({ comments: [{ id: 9, user: { login: 'github-actions[bot]' }, body: `${CRITERIA_MARKER}\nold` }] });
+  assert.equal(await upsertCriteriaComment({ github, owner: 'o', repo: 'r', pullNumber: 7, body: `${CRITERIA_MARKER}\nnew` }), 'updated');
+  assert.deepEqual(calls.updated, [{ owner: 'o', repo: 'r', comment_id: 9, body: `${CRITERIA_MARKER}\nnew` }]);
+});
+
+test('upsert leaves a human comment carrying the marker alone', async () => {
+  const { github, calls } = criteriaApi({ comments: [{ id: 3, user: { login: 'octocat' }, body: `${CRITERIA_MARKER}\nfake` }] });
+  assert.equal(await upsertCriteriaComment({ github, owner: 'o', repo: 'r', pullNumber: 7, body: `${CRITERIA_MARKER}\nnew` }), 'created');
+  assert.equal(calls.updated.length, 0);
+});
+
+test('publish criteria warns and returns false when reading linked issues fails', async () => {
+  const { github, calls } = criteriaApi({ graphqlError: 'boom' });
+  const { result, warnings } = await withWarnings(() => publishCriteria({ github, owner: 'o', repo: 'r', pullNumber: 7, headSha: sha, criteria: [], changedFiles: [] }));
+  assert.equal(result, false);
+  assert.match(warnings.join('\n'), /criteria check.*boom/i);
+  assert.equal(calls.created.length, 0);
+});
+
+test('publish criteria warns and returns false when the comment write fails', async () => {
+  const { github } = criteriaApi({ writeError: 'denied' });
+  const { result, warnings } = await withWarnings(() => publishCriteria({ github, owner: 'o', repo: 'r', pullNumber: 7, headSha: sha, criteria: [], changedFiles: [] }));
+  assert.equal(result, false);
+  assert.match(warnings.join('\n'), /denied/);
+});
+
+test('publish criteria posts the skip comment for a pull request with no linked issue', async () => {
+  const { github, calls } = criteriaApi();
+  assert.equal(await publishCriteria({ github, owner: 'o', repo: 'r', pullNumber: 7, headSha: sha, criteria: [], changedFiles: [] }), true);
+  assert.match(calls.created[0].body, /Skipped: this pull request links no issue/);
+});
+
+test('validates a review that carries criteria and one that does not', () => {
+  const base = { head_sha: sha, outcome: 'reviewed', findings: [], addressed_comment_ids: [], summary: null };
+  assert.doesNotThrow(() => validateReview({ review: base, headSha: sha, changedLines: new Map() }));
+  assert.doesNotThrow(() => validateReview({ review: { ...base, criteria: 'garbage' }, headSha: sha, changedLines: new Map() }));
 });

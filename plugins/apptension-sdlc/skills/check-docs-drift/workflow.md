@@ -24,8 +24,9 @@ as present.
 2. Validates the provider variable before any provider job starts: only
    `claude` and `codex` are valid, and an empty or other value fails the
    run. The provider jobs are mutually exclusive.
-3. Checks out the pull request's base commit with
-   `persist-credentials: false`.
+3. Checks out the head of the base branch, `ref: ${{ github.base_ref }}`,
+   with `persist-credentials: false`. The event's `base.sha` is frozen when
+   the pull request opens, so it misses skill and prompt files merged since.
 4. Pre-creates the verdict file: line 1 `FAIL`, line 2 a fixed default
    explanation.
 5. Fetches the PR context into files: `gh pr view --json
@@ -58,7 +59,7 @@ repo-local skill that extends this one. These are the defaults:
 | PR context directory | `.docs-drift-context/` |
 | Workflow file | `.github/workflows/docs-drift.yml` |
 | `--allowedTools` | `Read,Grep,Glob,Edit(<verdict file>)`, plus `Skill(apptension-sdlc:check-docs-drift)` when a repo-local skill invokes this one |
-| Codex prompt | A repo file loaded from the base commit that states the three judgements and the verdict format |
+| Codex prompt | A repo file loaded from the head of the base branch that states the three judgements and the verdict format |
 
 The public marketplace holds what the last `v*` release of
 `apptension-sdlc` published. A repo that serves the skill from a

@@ -30,9 +30,10 @@ Paths below are relative to this skill's own directory.
 ## Steps
 
 A run that kept the stub at step 7 named the keys to fill, so the run after it
-may have only the login left to do. Check for that first. Read the `Location`
-row of the bindings file's `### E2E bindings` section, or take `e2e/web` when
-there is no section, then run:
+may have only the login left to do. Check for that first when the bindings
+file has a `### E2E bindings` section. Without one, start at step 1, because
+step 6 writes the section that binds the suite. Read the section's `Location`
+row, then run:
 
 ```bash
 node scripts/write-auth-setup.mjs <target path> --check --location <location>
@@ -52,8 +53,11 @@ It writes nothing, and it prints key names, never a value. Read `status`:
   ```
 
   Playwright's installer skips every browser already present, so on the
-  machine that ran the first setup it downloads nothing. Then go straight to
-  step 7 with that location. Detection, the approval gate, the MCP check, the
+  machine that ran the first setup it downloads nothing. Apply step 6's last
+  paragraph now, with the suite counted as set up, so a run that only
+  finishes the login still records the suite's spec dir in the `E2E` row.
+  Then go straight to step 7 with that location. Detection, the approval
+  gate, the MCP check, the
   device wizard and the package install all finished on the run that wrote
   the stub.
 - `no-stub`, `not-installed` or `needs-keys`: start at step 1.
@@ -703,6 +707,24 @@ It writes nothing, and it prints key names, never a value. Read `status`:
    choice clears an old `TypeScript` row. On a migration, this same write
    is what upserts the section, and deletes the manifest per its
    migration rule above.
+
+   Then record the suite in the same file's `### Dev flow bindings`
+   section, which `apptension-sdlc:setup` writes. When that section has an
+   `E2E` row and the status is `ok`, or `conform` with an empty
+   `scaffold.missing`, set the row's value to the suite's spec dir: the
+   `playwright.config`'s `testDir`, resolved from `<Location>` as Playwright
+   resolves it, or `<Location>/specs` when that `testDir` is at or above
+   `<Location>`, `.` included, is an expression such as
+   `join(__dirname, 'tests')`, which `generate` cannot read and so writes
+   to `<Location>/specs`, or the config names none. So
+   `testDir: './tests'` records `<Location>/tests`, and `'../tests'` at
+   `apps/e2e` records `apps/tests`. A `testDir` resolving outside the repo
+   root leaves the row as it is: tell the human which config sets it. A `not adopted` row
+   takes the spec dir too, because the suite now exists. Only the `E2E`
+   row changes, and setup recomputes `Verification` on its next run.
+   Without that section or its `E2E` row, the `### E2E bindings` write is
+   the only change to the file, and setup adds the row on its next run.
+   The rule is the same on a manual run and when setup runs this skill.
 
 7. **Draft a working login.** The scaffolder ships `auth.setup.ts` and
    `fixtures/login.ts`, under the chosen suite location (default `e2e/web`), as

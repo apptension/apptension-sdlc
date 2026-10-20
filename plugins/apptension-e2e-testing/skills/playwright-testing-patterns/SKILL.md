@@ -562,6 +562,11 @@ Relative imports between the layers:
 | `fixtures/base.ts` | `../pages/<page>/<page>.page` |
 | `specs/<flow>/<slug>.spec.ts` | `../../fixtures/base` |
 
+The spec row holds for a spec dir of `<suite>/specs`. A spec dir anywhere else
+imports the suite's `fixtures/base` relative from the spec's own directory.
+For a suite at `apps/e2e` with `testDir: '../tests'`, a spec in
+`apps/tests/<flow>/` imports `../../e2e/fixtures/base`.
+
 ### Fixtures inject ready page objects
 
 Extend `test` so each test receives constructed page objects (`{ login,

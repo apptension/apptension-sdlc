@@ -4,7 +4,15 @@ const SHA = /^[0-9a-f]{40}$/i;
 const SEVERITIES = new Set(['critical', 'high', 'medium', 'low', 'error', 'warning', 'notice', 'info']);
 const OUTCOMES = new Set(['reviewed', 'skipped', 'failed']);
 const LIMITS = { findings: 50, addressed: 50, path: 1000, body: 10000, summary: 20000 };
+const MAX_REVIEW_BODY = 60000; // GitHub rejects a review body over 65,536 characters.
 const REVIEW_AUTHOR = 'github-actions[bot]';
+const CRITERIA_MARKER = '<!-- criteria-check -->';
+const CRITERIA_STATUSES = new Set(['evidenced', 'not_evidenced']);
+// The fetch in each provider job applies the same filter. claude[bot] files
+// issues a human approved, and is the one bot the workflow already trusts.
+const TRUSTED_AUTHORS = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
+// GitHub rejects an issue comment longer than this.
+const COMMENT_LIMIT = 65536;
 
 const REVIEW_THREAD_PAGE = `query($owner: String!, $repo: String!, $pullNumber: Int!, $cursor: String) {
   repository(owner: $owner, name: $repo) {
@@ -26,6 +34,16 @@ const REVIEW_THREAD_PAGE = `query($owner: String!, $repo: String!, $pullNumber: 
 const RESOLVE_REVIEW_THREAD = `mutation($threadId: ID!) {
   resolveReviewThread(input: { threadId: $threadId }) { thread { id isResolved } }
 }`;
+const CLOSING_ISSUES_PAGE = `query($owner: String!, $repo: String!, $pullNumber: Int!, $cursor: String) {
+  repository(owner: $owner, name: $repo) {
+    pullRequest(number: $pullNumber) {
+      closingIssuesReferences(first: 100, after: $cursor) {
+        pageInfo { hasNextPage endCursor }
+        nodes { number authorAssociation author { __typename login } repository { nameWithOwner } }
+      }
+    }
+  }
+}`;
 
 function assertKeys(value, allowed, label) {
   for (const key of Object.keys(value)) if (!allowed.has(key)) throw new Error(`${label} has unknown key "${key}".`);
@@ -38,7 +56,9 @@ function stringField(value, name, max, { trim = false } = {}) {
 }
 function validateShape(review) {
   if (!review || typeof review !== 'object' || Array.isArray(review)) throw new Error('Review must be an object.');
-  assertKeys(review, new Set(['head_sha', 'outcome', 'findings', 'addressed_comment_ids', 'summary']), 'Review');
+  // criteria is optional here: the criteria comment reads it leniently, so a
+  // missing or malformed list never stops the review from publishing.
+  assertKeys(review, new Set(['head_sha', 'outcome', 'findings', 'addressed_comment_ids', 'summary', 'criteria']), 'Review');
   assertRequired(review, ['head_sha', 'outcome', 'findings', 'addressed_comment_ids', 'summary'], 'Review');
   if (review.head_sha !== null && (typeof review.head_sha !== 'string' || !SHA.test(review.head_sha))) throw new Error('head_sha must be a 40-character hexadecimal SHA or null.');
   if (!OUTCOMES.has(review.outcome)) throw new Error('outcome is invalid.');
@@ -81,15 +101,15 @@ function validateReview({ review, headSha, changedLines, noFindingsSummary = nul
   }
   // A finding the map does not hold is dropped rather than thrown, because the
   // round is already reviewed by this point and one stray line would otherwise
-  // take every other comment down with it. The body names what was dropped so
-  // the author sees it went somewhere.
+  // take every other comment down with it. The body carries each dropped
+  // finding's location and text, so the author still reads it.
   const seen = new Set(); const comments = []; const skipped = [];
   for (const finding of review.findings) {
     const key = `${finding.path}\u0000${finding.line}\u0000${finding.body}`;
     if (seen.has(key)) continue;
     seen.add(key);
     if (!changedLines.get(finding.path)?.has(finding.line)) {
-      skipped.push(`${finding.path}:${finding.line}`);
+      skipped.push(finding);
       continue;
     }
     comments.push({ path: finding.path, line: finding.line, body: finding.body });
@@ -97,10 +117,13 @@ function validateReview({ review, headSha, changedLines, noFindingsSummary = nul
   const reviewed = comments.length > 0 || skipped.length > 0;
   const summary = reviewed ? modelSummary : (modelSummary || noFindingsSummary);
   const shown = summary && !comments.some(({ body }) => body === summary) ? summary : null;
-  const note = skipped.length > 0 ? `Skipped findings outside the diff: ${skipped.map((at) => `\`${at}\``).join(', ')}` : null;
+  const note = skipped.length > 0
+    ? ['Findings outside the diff:', ...skipped.map(({ path, line, body }) => `**\`${path}:${line}\`**\n${body}`)].join('\n\n')
+    : null;
+  const text = [shown, note].filter(Boolean).join('\n\n');
   return {
     comments,
-    body: [shown, note].filter(Boolean).join('\n\n') || null,
+    body: text.length > MAX_REVIEW_BODY ? `${text.slice(0, MAX_REVIEW_BODY)}\n\n[truncated]` : (text || null),
     addressedCommentIds: [...new Set(review.addressed_comment_ids)],
   };
 }
@@ -217,4 +240,132 @@ async function resolveAddressedThreads({ github, owner, repo, pullNumber, addres
   }
   return resolved;
 }
-module.exports = { validateReview, loadReview, changedLinesFromFiles, countAutomatedReviews, postReview, resolveAddressedThreads };
+// Only the issues this repository holds count: the workflow token cannot read
+// another repository's issues, so the reviewer never saw their criteria. An
+// issue body reaches the same model call that writes the review, so only an
+// issue a repository member opened is checked; the rest are named, unread.
+function trustedAuthor(node) {
+  return TRUSTED_AUTHORS.has(node.authorAssociation) || (node.author?.__typename === 'Bot' && node.author?.login === 'claude');
+}
+async function linkedIssues({ github, owner, repo, pullNumber }) {
+  const nodes = []; let cursor = null;
+  for (;;) {
+    const page = (await github.graphql(CLOSING_ISSUES_PAGE, { owner, repo, pullNumber, cursor }))?.repository?.pullRequest?.closingIssuesReferences;
+    if (!page) break;
+    nodes.push(...(page.nodes || []));
+    if (!page.pageInfo?.hasNextPage || !page.pageInfo.endCursor) break;
+    cursor = page.pageInfo.endCursor;
+  }
+  const self = `${owner}/${repo}`.toLowerCase();
+  const ours = nodes.filter((node) => node?.repository?.nameWithOwner?.toLowerCase() === self);
+  const numbers = (list) => [...new Set(list.map((node) => node.number))].sort((a, b) => a - b);
+  return {
+    checked: numbers(ours.filter(trustedAuthor)),
+    untrusted: numbers(ours.filter((node) => !trustedAuthor(node))),
+  };
+}
+function isCriterion(entry) {
+  return entry !== null && typeof entry === 'object' && !Array.isArray(entry)
+    && Number.isInteger(entry.issue) && entry.issue > 0
+    && typeof entry.criterion === 'string' && entry.criterion.trim().length > 0
+    && CRITERIA_STATUSES.has(entry.status)
+    && Array.isArray(entry.evidence) && entry.evidence.every((path) => typeof path === 'string' && path.length > 0)
+    && (entry.note == null || typeof entry.note === 'string');
+}
+// Model text lands in a table cell, so it must not end the row, split the cell,
+// or open an HTML comment that hides the rest of the table. Doubling the
+// backslashes before a pipe keeps a pipe the model already escaped in its cell.
+function cell(text) {
+  return String(text).replace(/\r?\n/g, ' ').replace(/(\\*)\|/g, '$1$1\\|').replace(/</g, '&lt;');
+}
+function code(path) {
+  return `\`${cell(path.replace(/`/g, "'"))}\``;
+}
+function plural(count, one, many) {
+  return count === 1 ? one : many;
+}
+function sentences(parts) {
+  return parts.reduce((text, part) => (text ? `${text}${/[.!?]$/.test(text) ? ' ' : '. '}${part}` : part), '');
+}
+function evidenceCell(entry, changed) {
+  const named = [...new Set(entry.evidence.map((path) => path.replace(/^\.\//, '')))];
+  const inDiff = named.filter((path) => changed.has(path));
+  const outside = named.filter((path) => !changed.has(path));
+  const note = entry.note?.trim() ? cell(entry.note.trim()) : null;
+  if (entry.status === 'not_evidenced') return { status: 'Not evidenced', text: note || 'No evidence named.' };
+  if (inDiff.length === 0) {
+    const text = outside.length > 0 ? `Named ${outside.map(code).join(', ')}, which this pull request does not change.` : 'Named no changed file.';
+    return { status: 'Not evidenced', text };
+  }
+  const parts = [inDiff.map(code).join(', ')];
+  if (outside.length > 0) parts.push(`Also named ${outside.map(code).join(', ')}, outside this diff.`);
+  if (note) parts.push(note);
+  return { status: 'Evidenced', text: sentences(parts) };
+}
+function criteriaComment({ criteria, linkedIssues, untrustedIssues = [], changedFiles, headSha }) {
+  const lines = [CRITERIA_MARKER, '**Acceptance criteria check** · advisory, never blocks this pull request', ''];
+  const untrustedNotes = untrustedIssues.map((n) => `Skipped #${n}: the check reads only issues opened by an owner, member or collaborator of this repository.`);
+  if (linkedIssues.length === 0 && untrustedIssues.length === 0) {
+    lines.push('Skipped: this pull request links no issue. Add `Closes #N` to the body to check its acceptance criteria.');
+    return lines.join('\n');
+  }
+  if (linkedIssues.length === 0) return [...lines, untrustedNotes.join('\n\n')].join('\n');
+  lines.push(`Checked at \`${String(headSha).slice(0, 7)}\` against ${linkedIssues.map((n) => `#${n}`).join(', ')}.`);
+  const linked = new Set(linkedIssues);
+  const changed = new Set(changedFiles);
+  const list = Array.isArray(criteria) ? criteria : [];
+  const rows = []; const covered = new Set(); let malformed = 0; let unlinked = 0;
+  for (const entry of list) {
+    if (!isCriterion(entry)) { malformed += 1; continue; }
+    if (!linked.has(entry.issue)) { unlinked += 1; continue; }
+    covered.add(entry.issue);
+    const { status, text } = evidenceCell(entry, changed);
+    rows.push(`| #${entry.issue} | ${cell(entry.criterion.trim())} | ${status} | ${text} |`);
+  }
+  if (rows.length > 0) lines.push('', '| Issue | Criterion | Status | Evidence |', '|---|---|---|---|', ...rows);
+  const notes = [];
+  if (!Array.isArray(criteria)) notes.push('The review output carried no readable criteria list.');
+  if (unlinked > 0) notes.push(`Dropped ${unlinked} ${plural(unlinked, 'entry for an issue', 'entries for issues')} this pull request does not link.`);
+  if (malformed > 0) notes.push(`Dropped ${malformed} malformed ${plural(malformed, 'entry', 'entries')}.`);
+  if (Array.isArray(criteria)) for (const issue of linkedIssues) if (!covered.has(issue)) notes.push(`No criteria came back for #${issue}.`);
+  notes.push(...untrustedNotes);
+  for (const note of notes) lines.push('', note);
+  const body = lines.join('\n');
+  // ponytail: a cut can land mid-row; fine for an advisory comment this size.
+  return body.length > COMMENT_LIMIT ? `${body.slice(0, 65000)}\n\nTruncated to fit GitHub's comment limit.` : body;
+}
+async function upsertCriteriaComment({ github, owner, repo, pullNumber, body }) {
+  const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: pullNumber, per_page: 100 });
+  const ours = comments.find((comment) => comment?.user?.login === REVIEW_AUTHOR && typeof comment.body === 'string' && comment.body.startsWith(CRITERIA_MARKER));
+  if (ours) {
+    await github.rest.issues.updateComment({ owner, repo, comment_id: ours.id, body });
+    return 'updated';
+  }
+  await github.rest.issues.createComment({ owner, repo, issue_number: pullNumber, body });
+  return 'created';
+}
+// Advisory: every failure warns and leaves the published review standing.
+async function publishCriteria({ github, owner, repo, pullNumber, headSha, criteria, changedFiles }) {
+  try {
+    const { checked, untrusted } = await linkedIssues({ github, owner, repo, pullNumber });
+    const body = criteriaComment({ criteria, linkedIssues: checked, untrustedIssues: untrusted, changedFiles, headSha });
+    await upsertCriteriaComment({ github, owner, repo, pullNumber, body });
+    return true;
+  } catch (error) {
+    console.warn(`Criteria check not published on pull request #${pullNumber}: ${error.message}`);
+    return false;
+  }
+}
+module.exports = {
+  validateReview,
+  loadReview,
+  changedLinesFromFiles,
+  countAutomatedReviews,
+  postReview,
+  resolveAddressedThreads,
+  criteriaComment,
+  linkedIssues,
+  upsertCriteriaComment,
+  publishCriteria,
+  CRITERIA_MARKER,
+};

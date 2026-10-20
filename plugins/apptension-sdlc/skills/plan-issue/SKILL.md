@@ -92,6 +92,12 @@ change. **The named surface** is what the human pointed at, at that
 granularity: the file they named, or the component they named and the file
 it lives in. It excludes what that file imports.
 
+The named surface also holds every **companion edit**: an edit the repo's
+bindings file (`CLAUDE.md` or `AGENTS.md`) requires alongside every change
+of that kind, such as a version bump and the files a generator rewrites from
+it. Only that file's rule makes an edit a companion. An edit the agent judges
+necessary, however small, is outside the surface.
+
 An issue whose ask is literally "run `superpowers:brainstorming` to design
 X" takes the design track, whatever the criteria say.
 

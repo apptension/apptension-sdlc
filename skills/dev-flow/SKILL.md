@@ -45,10 +45,11 @@ requires:
 # Agent-driven development flow
 
 Takes a ticket (GitHub issue or Jira ticket, per the `Issue tracker`
-binding) to a draft PR in one session, by running two skills in order.
+binding) to a draft PR in one session, by running two skills in order,
+then reviews the run for friction.
 
-If `plan-issue`, `implement-issue`, `run-preflight`, `manage-github-issue`
-or `manage-jira-ticket` is missing from the session, stop and say
+If `plan-issue`, `implement-issue`, `run-preflight`, `manage-github-issue`,
+`manage-jira-ticket` or `log-friction` is missing from the session, stop and say
 `apptension-sdlc` has to be installed in this harness.
 
 1. Invoke `plan-issue` on the ticket, saying it runs under `dev-flow`.
@@ -60,6 +61,25 @@ or `manage-jira-ticket` is missing from the session, stop and say
    `dev-flow`, with the plan from step 1. It asks the execution method
    for a writing-plans plan in full mode, then runs step 3 and steps 6 to 10, through
    the draft PR and `pr-checks`.
+3. Invoke `log-friction` once, saying it runs under `dev-flow`, at the
+   first of these in the `pr-checks` loop: the pull request is
+   **settled**, the loop hands off, or the pull request merges. Settled
+   is one poll reading all four: mergeability `MERGEABLE`, every check on
+   the head passed, every inline thread answered, and the newest
+   `github-actions` review on the head commit, which this prints `true`
+   for. `gh pr view` reads the bot as `github-actions` and the REST API
+   as `github-actions[bot]`, so the filter takes both:
+
+   ```bash
+   gh pr view <N> --json headRefOid,reviews --jq \
+     '.headRefOid == ([.reviews[] | select(.author.login | test("^github-actions(\\[bot\\])?$"))] | last | .commit.oid)'
+   ```
+
+   A review on the head means no further round arrives without a push.
+   After a settled run the loop keeps watching; after a handoff or merge
+   run it stops as `pr-checks` says. A stop on the
+   human's word, or a pull request closed without merging, ends the run
+   without it.
 
 A plan made in this run stays in the session, and nothing is posted to
 the ticket.

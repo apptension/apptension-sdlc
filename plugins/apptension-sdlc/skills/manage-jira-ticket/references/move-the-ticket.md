@@ -5,7 +5,8 @@ Read when a caller moves the ticket to `In progress`, `Ready` or `In review`.
 The stage is `In progress`, `In review` or `Ready`. `Tracker statuses` decides
 the move.
 
-1. Read the stage's status from `Tracker statuses`. `none`: skip the move
+1. Read the stage's status from the ticket's project's set in
+   `Tracker statuses`. `none`: skip the move
    with no comment. Absent or `unknown`: stop for `In progress` and
    `In review`; for `Ready`, see
    [moving to Ready](site-and-transitions.md#moving-to-ready).
@@ -14,7 +15,7 @@ the move.
 3. Run the
    [collision check](site-and-transitions.md#checking-for-a-transition-name-collision)
    against this stage. Its `jira_describe_project` call runs once per
-   session, before the first transition. Transition-name collision: stop
+   project per session, before the first transition in that project. Transition-name collision: stop
    before transitioning.
 4. Transition, passing the recorded status verbatim:
 
@@ -31,5 +32,19 @@ the move.
    transitions the response lists, per
    [validating In review early](site-and-transitions.md#validating-in-review-early).
    Clean: say nothing.
+8. `In progress` only: put the ticket in the active sprint, so sprint
+   reports count the work in the sprint it started in. A ticket the read
+   showed with a `sprint` keeps it, because a human planned it there. With
+   no `sprint`:
 
-Done when the returned status matched, or the move was skipped as step 1 gives.
+       jira_update_issue(issueKey: "<key>", sprint: "current")
+
+   The server resolves `current` against the project's sprint boards. A
+   refusal (no sprint board, no active sprint, several active sprints) is
+   never a stop. Say it once per session and continue:
+
+   > <key> got no sprint: <the message the server returned>.
+
+Done when the returned status matched, and for `In progress` the ticket is
+in a sprint or its refusal was said, or the move was skipped as step 1
+gives.

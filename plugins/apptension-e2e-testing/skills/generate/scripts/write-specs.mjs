@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, writeFileSync, mkdirSync, realpathSync, lstatSync } from 'node:fs';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { detect } from '../../e2e-setup/scripts/detect.mjs';
 import { WEB_DIR, SCAFFOLD_DIRS } from '../../e2e-setup/scripts/scaffold.mjs';
@@ -194,7 +194,32 @@ function writePageObjects(targetPath, pageObjects, ext, options = {}) {
 }
 
 const TEST_DIR_KEY = /\btestDir\s*:/;
-const TEST_DIR_LITERAL = /testDir:\s*['"]\.?\/?([^'"]*)['"]/;
+const TEST_DIR_LITERAL = /testDir:\s*['"]([^'"]*)['"]/;
+
+// Whether a relative path climbs out of the directory it is relative to.
+function climbsOut(rel) {
+  return rel === '..' || rel.startsWith('..' + sep) || isAbsolute(rel);
+}
+
+// The repo-relative directory a config's testDir names. Playwright resolves
+// testDir from the config's own directory, so '../tests' in
+// apps/e2e/playwright.config.ts is apps/tests, and an absolute testDir stays
+// absolute. A testDir that leaves the repo root is a hard failure naming the
+// config: specs written there would land outside the repo.
+function testDirFromConfig(targetPath, configPath, testDir) {
+  const root = resolve(targetPath);
+  const rel = relative(root, resolve(dirname(configPath), testDir));
+  if (climbsOut(rel)) {
+    throw new Error(`invalid testDir "${testDir}" in ${relative(root, resolve(configPath))}: escapes the repo root`);
+  }
+  return rel || '.';
+}
+
+// Whether `dir` is `location` itself or one of its ancestors, so Playwright
+// scanning `dir` already scans the whole suite.
+function isAtOrAbove(dir, location) {
+  return !climbsOut(relative(resolve(dir), resolve(location)));
+}
 
 const PLAYWRIGHT_CONFIG_NAMES = [
   'playwright.config.ts',
@@ -262,8 +287,8 @@ function specsDirFromPlaywrightConfig(targetPath, location) {
   if (!configPath) return null;
 
   const match = readFileSync(configPath, 'utf8').match(TEST_DIR_LITERAL);
-  const candidate = dirname(relative(targetPath, configPath));
-  return join(candidate, match ? match[1] : SCAFFOLD_DIRS.specs);
+  if (match) return testDirFromConfig(targetPath, configPath, match[1]);
+  return join(dirname(relative(targetPath, configPath)), SCAFFOLD_DIRS.specs);
 }
 
 const WEB_DIR_SEGMENTS = WEB_DIR.split('/');
@@ -281,17 +306,16 @@ export function isWebDirTarget(targetPath) {
 
 // The specs dir a bound location's own config configures, read from that one
 // location and no other so an unrelated config elsewhere in the repo can never
-// answer for this suite. Returns join(location, testDir) when the config names
-// a testDir, else null (no config at the location, or a config naming none).
-// A testDir of '.' resolves to the location itself; the caller reads that as
-// "no relocation" and keeps the scaffolder's <location>/specs convention.
+// answer for this suite. Returns the config's testDir, resolved from the
+// location, when the config names one, else null (no config at the location,
+// or a config naming none).
 function specsDirForBoundLocation(targetPath, location) {
   const dir = assertSafeLocation(targetPath, location);
   for (const name of PLAYWRIGHT_CONFIG_NAMES) {
     const configPath = join(targetPath, dir, name);
     if (!existsSync(configPath)) continue;
     const match = readFileSync(configPath, 'utf8').match(TEST_DIR_LITERAL);
-    return match ? join(dir, match[1]) : null;
+    return match ? testDirFromConfig(targetPath, configPath, match[1]) : null;
   }
   return null;
 }
@@ -299,14 +323,16 @@ function specsDirForBoundLocation(targetPath, location) {
 export function resolveSpecDir(targetPath, options = {}) {
   if (options.specDir) return assertSafeLocation(targetPath, options.specDir);
   // A bound suite location writes specs where its own config's testDir names,
-  // so a conform suite that hand-set `testDir: './tests'` gets specs Playwright
-  // will discover. A testDir of '.' is the scaffolder's own default rather than
-  // a relocation, so it — like a config that names no testDir, or no config at
-  // all — falls back to the plugin's `<location>/specs` convention.
+  // so a conform suite that set `testDir: './tests'` or `'../tests'` gets specs
+  // Playwright will discover. A testDir at or above the location, the
+  // scaffolder's own '.' included, already scans the whole suite, so it, like
+  // a config that names no testDir or no config at all, keeps the plugin's
+  // `<location>/specs` convention. Specs then never land among the suite's
+  // sibling packages.
   if (options.location) {
     const dir = assertSafeLocation(targetPath, options.location);
     const fromConfig = specsDirForBoundLocation(targetPath, options.location);
-    if (fromConfig && fromConfig !== dir) return fromConfig;
+    if (fromConfig && !isAtOrAbove(fromConfig, dir)) return fromConfig;
     return join(dir, SCAFFOLD_DIRS.specs);
   }
 
@@ -322,7 +348,9 @@ export function resolveSpecDir(targetPath, options = {}) {
 const DISCOVER_ORIGIN = 'discover';
 
 // The committed record of which run produced this file. It replaces the
-// ledger: a comment survives a formatter, and no automation reads it back.
+// ledger: a comment survives a formatter. Suite-health reporting reads it back
+// to tell a generated spec from a hand-written one, so a change to the line's
+// shape hides every spec from that report.
 //
 // Two sources, because two skills write specs: `generate` always has a ticket,
 // while a bare `discover` scan has none at all — that is the whole point of

@@ -36,7 +36,8 @@ having the next engineer rebuild it from prose. The bundle in
 `templates/` is the general shape; four `%%…%%` tokens carry everything
 that differs per repo. The result: every pull request gets one
 provider-selected automated review, posted by a trusted publisher,
-capped per PR.
+capped per PR, and one advisory comment checking the acceptance
+criteria of the issues it closes.
 
 `pr-checks` is the other half: it watches the reviews this workflow
 posts. It does not install anything, and this skill does not monitor
@@ -88,8 +89,11 @@ Two more answers come from the human, not from tokens:
 - **The reviewer**: `claude` or `codex`. Asked, never defaulted — it
   decides which API key the repo's owner pays for.
 - **CI wiring** (optional): a CI step running
-  `node --test .github/scripts` so the installed tests keep asserting
-  the workflow's shape. Offered as its own approval row because it
+  `node --test .github/scripts/*.test.<ext>`, where `<ext>` is the
+  resolved `%%EXT%%` value, so the installed tests keep asserting the
+  workflow's shape. Node's test runner takes files and globs, not a
+  directory: given `.github/scripts` alone it fails with
+  `MODULE_NOT_FOUND` and runs no test. Offered as its own approval row because it
   edits an existing workflow file; declining leaves the tests runnable
   locally.
 
@@ -177,22 +181,42 @@ The workflow's value is that its security decisions are already made.
 Every install keeps, unchanged:
 
 - `pull_request_target` with prompts, schemas, validators, and the
-  publisher checked out from the trusted base SHA — PR-controlled code
-  never runs in a job holding a secret or write scope.
+  publisher checked out from the base branch head, `github.sha` under
+  that event — PR-controlled code never runs in a job holding a secret or
+  write scope. The base branch head carries every review file merged since
+  the pull request opened, which its frozen `base.sha` can predate.
 - The credential split: analysis jobs hold the model key and read-only
   permissions; the publisher holds `contents: write`,
-  `pull-requests: write` and no model key. Contents is there because
-  GitHub gates the `resolveReviewThread` mutation behind it, not
-  because any step writes to the repository. The bullet above is what
-  keeps that safe: the publisher runs base-SHA code only. Codex
+  `pull-requests: write`, `issues: read` and no model key. Contents is
+  there because GitHub gates the `resolveReviewThread` mutation behind
+  it, not because any step writes to the repository. Issue read access
+  lets the publisher look up the issues a pull request closes, so the
+  criteria comment's skip line and issue list never come from model
+  output. The bullet above is what
+  keeps that safe: the publisher runs base-branch code only. Codex
   receives the key through the action's proxy rather than its
   environment, and explicit `drop-sudo` prevents the agent from
   inspecting the privileged proxy process.
 - Findings land on any line of the diff, context lines included, which
   matches what GitHub accepts on a hunk. A finding outside the diff is
-  dropped and named in the review body, so a provider cannot comment on
-  a line the pull request does not touch. The publisher also rejects
-  stale-head, duplicate, malformed, and failed output.
+  dropped from the inline comments, so a provider cannot comment on a
+  line the pull request does not touch. The review body keeps it under
+  `Findings outside the diff:`, as `` **`path:line`** `` and its text,
+  and the whole body is cut at 60,000 characters with a `[truncated]`
+  ending, below GitHub's 65,536-character limit. On a long round a
+  finding's text can stop partway and later findings drop out. The publisher also
+  rejects stale-head, duplicate, malformed, and failed output.
+- Codex reviews the pull request head, not the merge commit, and reads
+  `git diff origin/<base.ref>...HEAD`: the three-dot diff GitHub shows on
+  the pull request. The files on disk, that diff and the publisher's line
+  map then number lines the same way, and commits merged to the base
+  since the branch point stay out of the review. The prompt asks for a
+  line the diff shows, added or context, and sends a defect on a deleted
+  line to the nearest new-side line in the same hunk.
+- Each round reviews the full pull request diff against its base and reports
+  every actionable finding it identifies in that round. A finding in code
+  unchanged since an earlier round still belongs in the current report;
+  the reviewer treats the delay as its own miss.
 - The Codex provider action pinned to a commit SHA. The Claude action
   and GitHub's first-party actions track major version tags — a
   deliberate trust call, not an oversight, and tightening it is the
@@ -200,6 +224,12 @@ Every install keeps, unchanged:
 - The round cap and same-head suppression run before the provider; the
   publisher repeats both checks before writing, so no configuration
   path skips them or spends model budget twice on one head.
+- `review-round` stops a pull request with merge conflicts before the
+  round count. It reads `mergeable` every 10 seconds for up to 2
+  minutes, fails with an error naming the base branch when GitHub
+  reports a conflict, and lets the review run when the value stays
+  unknown. The failure skips every provider job and posts no review, so
+  it costs no round. The step's comment in the workflow says why.
 - Draft pull requests are reviewed; a same-head repeat is suppressed.
 - The Codex step carries its configurable timeout below the job's and
   `continue-on-error: true`, so a provider that writes a complete
@@ -216,6 +246,24 @@ Every install keeps, unchanged:
   token shares it — that the thread is still unresolved, and that this
   round re-filed no finding at its location. A rejected id or a failed
   API call warns and leaves the published review successful.
+- The acceptance criteria check is advisory. Each provider reads the
+  issues the pull request closes in this repository and reports each
+  acceptance criterion as evidenced or not, naming changed paths. An
+  issue body enters the same model call that writes the findings and
+  names the threads to resolve, so whoever edits it can steer the round.
+  The fetch and the publisher therefore read only issues an owner,
+  member or collaborator opened, plus those `claude[bot]` filed, and the
+  comment names every issue it skipped. The Claude provider's Bash
+  tools are `gh pr` and `git` reads, so an issue body reaches the model
+  only through that filter. In a
+  round that published a review, the publisher keeps one comment marked
+  `<!-- criteria-check -->` up to date, and renders a criterion as
+  evidenced only when it names a path the pull request changes. A
+  pull request that closes no issue gets a one-line skip. A failed
+  issue read in the provider job, or a failed read or write in the
+  publisher, warns and leaves the published review successful. The
+  criteria ride in the review's own provider call, so a provider call
+  that fails still fails the review.
 
 An edit to any of these is a security decision for the repo's owner,
 not a substitution this skill performs.

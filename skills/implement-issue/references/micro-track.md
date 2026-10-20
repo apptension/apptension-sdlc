@@ -3,14 +3,16 @@
 Read at step 6 when the plan's track is micro.
 
 The **named surface** is the file or component the plan recorded, at
-that granularity. Every step runs as on any track, except promotion and
-step 7 below.
+that granularity, plus its companion edits. A **companion edit** is one the
+repo's bindings file requires alongside every change of that kind, such as a
+version bump and the files a generator rewrites from it. Every step runs as
+on any track, except promotion and step 7 below.
 
 ## Promotion
 
 Touching anything outside the named surface is a promotion (`plan-issue`,
-step 5). One line in one other file is outside. Keep the branch and the
-diff; revert nothing.
+step 5). A companion edit is inside. Any other line in any other file is
+outside. Keep the branch and the diff; revert nothing.
 
 | Run | Do |
 |---|---|

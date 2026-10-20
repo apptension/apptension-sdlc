@@ -50,7 +50,9 @@ publisher. What the monitor needs to know about it:
   wait for one.
 - A review's outcome is `reviewed`, `skipped`, or `failed`. `skipped`
   and `failed` explain themselves in the review body; `failed` is a
-  problem with the review run, not with the PR.
+  problem with the review run, not with the PR. A run that fails
+  before it posts anything leaves only a red aggregate check; the CI
+  watch below routes it.
 - Later rounds read earlier findings and their reply threads. Reasoned
   pushback on a finding's inline thread counts as addressed without a
   code change, so answering a review comment is a real action, not a
@@ -143,8 +145,9 @@ gh pr view <N> --json mergeable,mergeStateStatus
 ```
 
 - `MERGEABLE` → go on to the CI watch.
-- `UNKNOWN` → GitHub is still computing. Read it again next poll; it is
-  not a conflict.
+- `UNKNOWN` → GitHub is still computing, so it is not a conflict. Go on
+  to the CI and review watches and read it again next poll. Only a poll
+  that reads `MERGEABLE` can [hand off](#running-out-of-work-is-a-handoff).
 - `CONFLICTING`, which `mergeStateStatus` reports as `DIRTY` → a failure
   to fix now, on the same footing as a red check. Merge the integration branch
   in with a plain merge commit:
@@ -170,9 +173,19 @@ gh pr view <N> --json mergeable,mergeStateStatus
 
 **CI watch.** Poll check status on this cadence.
 - All green → stays quiet, keeps watching (a later push restarts CI).
+  Green requires check runs on the current head, every one passed. A
+  head with no check runs is how a conflicted pull request reads, so
+  report it.
   Once no further review round can arrive, green stops meaning "wait"
   and the loop hands off instead — see
   [Running out of work is a handoff](#running-out-of-work-is-a-handoff).
+- A red `Automated Code Review` whose error names merge conflicts → read
+  mergeability again and take the mergeability watch's branch.
+- Any other red `Automated Code Review` → read
+  [references/failed-review-run.md](references/failed-review-run.md)
+  before the debugging branch below. A run that failed without posting
+  a review is not the diff's fault: it reruns on infrastructure errors,
+  at most twice, and it never counts as a round.
 - Any failure → `superpowers:systematic-debugging`, or under reduced mode
   the discipline `implement-issue` step 7 states inline: find the cause before
   writing the fix. Then produce the fix, verify locally, commit
@@ -419,17 +432,29 @@ work, below; the session ends — with
 the caveat above that a session ending is not the work ending, and a resumed loop
 re-derives its state rather than starting over.
 
-When the stop is merge, invoke `prune-worktrees` from the `main` checkout.
+When the stop is merge, invoke `prune-worktrees` from the `main` checkout,
+after `log-friction` where the paragraph below runs it.
 It reports done before the loop ends. A PR closed without merging leaves
 its worktree in place.
 
+Under `dev-flow`, the loop runs `log-friction` once, on the first poll that
+reads the pull request settled, at the out-of-work handoff, or at a merge,
+whichever comes first. After a settled run the loop keeps watching; the
+handoff and the merge stay stops. On a merge it runs before
+`prune-worktrees`, while the session is still in the worktree.
+`dev-flow` step 3 defines settled and holds the rule.
+
 ### Running out of work is a handoff
 
-The loop has nothing left to do when three things hold on the current head:
-CI is green, every inline thread is answered, and the automated round cap is
-exhausted so no further round can arrive. The cap is what makes this terminal
-rather than merely quiet. While another round can still fire, green means keep
-watching and saying nothing is right.
+The loop has nothing left to do when four things hold on the current head:
+mergeability reads `MERGEABLE`, CI is green, every inline thread is answered,
+and the automated round cap is exhausted so no further round can arrive. The
+cap is what makes this terminal rather than merely quiet. While another round
+can still fire, green means keep watching and saying nothing is right.
+
+**Read all four on one poll.** The base branch moves without a push to this
+one, so a head whose checks went green an hour ago can conflict now, with
+those checks still green.
 
 **An exhausted cap looks exactly like a healthy green.** The per-round job
 reports skipped and the aggregate check passes, so a PR nobody will review
@@ -437,9 +462,10 @@ again is indistinguishable on its checks from one waiting on its next round.
 Nothing turns red, and nothing announces that the automated pass is over.
 
 So the loop says it, once, and stops: the pull request is ready for human
-review, this is what was verified, this is what was deferred and where it is
-tracked. Compare the round count against `AUTOMATED_REVIEW_ROUNDS` rather than
-against the documented default, which a repo may have raised. Undrafting and
+review and merges cleanly into the integration branch, this is what was
+verified, this is what was deferred and where it is tracked. Compare the
+round count against `AUTOMATED_REVIEW_ROUNDS` rather than against the
+documented default, which a repo may have raised. Undrafting and
 merging stay human actions under the non-goals below — the handoff is a
 message, not a state change. A loop that instead kept polling would spend API
 calls watching a finished pull request while the one person who could move it

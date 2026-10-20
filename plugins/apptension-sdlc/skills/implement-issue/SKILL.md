@@ -166,18 +166,30 @@ continues under any `E2E` row value.
 
 Run this step when all three hold:
 
-- the bindings' `E2E` row names a spec dir, or is absent or `unknown` and
-  the probe finds a scaffold (`not adopted` skips);
+- the bindings file's `### E2E bindings` `Location` has a Playwright config
+  on disk, in an extension `e2e-setup` accepts (`.ts`, `.js`, `.mjs`,
+  `.cjs`), whatever the `E2E` row reads;
 - the track is not micro;
 - the run is not standalone.
 
 Otherwise skip silently. A standalone run meeting the first two records its
 Left undone line per [references/standalone.md](references/standalone.md).
+One skip speaks: when no suite is bound and the `E2E` row names a spec dir,
+an earlier setup's record of a suite, say once "`### E2E bindings` binds no
+suite, so this issue gets no E2E tests. The `E2E` row names `<the row's
+value>`. Run `e2e-setup` to bind that suite, with the directory holding its
+Playwright config as the location." and skip.
 
-The probe reads the bindings file's `### E2E bindings` `Location` row, else
-the default `e2e/web/` with a Playwright config in any extension `e2e-setup`
-accepts (`.ts`, `.js`, `.mjs`, `.cjs`). Found: run the step against that
-suite. Not found: skip.
+The step runs against the suite at that `Location`. `<spec dir>` is its
+config's `testDir`, resolved from `<Location>` as Playwright resolves it, or
+`<Location>/specs` when that `testDir` is at or above `<Location>`, `.`
+included, is an expression such as `join(__dirname, 'tests')`, which
+`generate` reads only as a string literal, or the config names none. A
+`testDir` resolving outside the
+repository root gives no spec dir: say once "`<config path>` sets `testDir`
+outside the repository root, so this issue gets no E2E tests.", record "E2E
+tests — skipped, `testDir` outside the repository" on the PR body's
+**Left undone** line, and skip the rest of the step.
 
 Once per issue, before anything else in this step, ask:
 

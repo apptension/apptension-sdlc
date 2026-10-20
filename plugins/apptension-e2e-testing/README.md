@@ -127,9 +127,9 @@ ticket.
   navigation only: no form is submitted and no dialog is accepted. A missing
   precondition drops the step and is named in the candidate list's
   disclosure — a degraded basis, reported, not a failure. A Jira key is
-  recognised and stops with a pointer to
-  [#353](https://github.com/apptension/toolkit-dev/issues/353) rather than
-  reviewing 30 candidates and then writing nothing.
+  recognised and stops up front, because seeding reads sub-issues over
+  `gh`, which is GitHub-only, rather than reviewing 30 candidates and then
+  writing nothing.
 
 ## After updating the plugin mid-session
 

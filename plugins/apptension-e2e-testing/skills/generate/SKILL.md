@@ -391,8 +391,11 @@ that for themselves once those exist.
 
       This resolves the spec dir the same way `write-specs.mjs` (step 6)
       actually will — a present `Location` resolves through its own
-      `playwright.config` `testDir` (a specific `testDir` relocates the specs,
-      a `testDir` of `.` or none falls back to `<location>/specs`), and with
+      `playwright.config` `testDir`, resolved from the location as Playwright
+      resolves it (`./tests` gives `<location>/tests`, `../tests` at
+      `apps/e2e` gives `apps/tests`, and a `testDir` at or above the
+      location, `.` included, one written as an expression, or none falls
+      back to `<location>/specs`), and with
       no `Location` row both fall back to the Playwright config's `testDir`,
       or `<config dir>/specs` when the config names none, then `e2e/specs`
       when no usable config is found (skipped: a config whose `testDir` is
@@ -404,7 +407,9 @@ that for themselves once those exist.
       runs, so the `Location` row goes through `--location`, which honors that
       config. It returns `{"specDir", "flows": [{"flowId", "specs":
       [...]}]}`; an empty `flows` array means no flow exists yet, not an
-      error.
+      error. A `testDir` resolving outside the repo root returns
+      `{"status": "error"}` with a `message` naming the config: show it and
+      stop.
 
       Match each case against that list, reading the spec filenames as
       the product vocabulary already in use — `apply-promo-code.spec.ts`
@@ -760,6 +765,11 @@ that for themselves once those exist.
      Do not rely on description-match to load it — spec generation must
      apply these patterns on every case.
 
+     Write each test's callback inline, as
+     `test('<case title>', async ({ … }) => { … })`. For a spec outside
+     the suite, which ESLint does not reach, step 7's missing-assertion
+     check reads the callback in place.
+
      A case with a `_Control:_` line gets that control in its own spec,
      asserted through the same locator as the absence check.
 
@@ -917,7 +927,7 @@ that for themselves once those exist.
    | `passed` | The suite type-checks |
    | `failed` | `tsc` reported errors. A requested spec's errors are on its entry as `invalid`. `otherFiles` lists errors in any other file, such as a page object, as `{ file, error }` |
    | `error` | The script failed without a `tsc` diagnostic, for example `tsc` is not installed; `message` carries the output |
-   | `skipped` | No suite `tsconfig.json`, no `typecheck` script, or the suite is the repo root; `reason` says which |
+   | `skipped` | No suite `tsconfig.json`, no `typecheck` script, the suite is the repo root, or a clean run over specs outside the suite, which it may not cover; `reason` says which |
 
    - **Every entry `valid`, and `typecheck.status` is `passed` or `skipped`**
      — say so and continue to step 8.
@@ -951,7 +961,11 @@ that for themselves once those exist.
 
    A missing-assertion finding also carries `cause`, read from the flagged
    test's body. Its `ruleId` is `playwright/expect-expect` under ESLint and
-   `plugin/expect-assertion` under Biome. Route it by that `cause`:
+   `plugin/expect-assertion` under Biome. ESLint lints nothing outside the
+   suite's directory and reports such a spec with one `File ignored because
+   outside of base path` warning, so the script runs the missing-assertion
+   check on that spec's source itself and reports the same finding. Route it
+   by that `cause`:
 
    - **`misnamed-assertion`** — the test calls `<page>.assert.<name>()`
      with a `<name>` outside `^to[A-Z]`, and `methods` lists those names,
@@ -1205,8 +1219,10 @@ node scripts/migrate-specs.mjs <target path> [--location <rel>]
 
 Pass `--location` when the `### E2E bindings` Location row names a suite
 outside the default `e2e/web`, so the migration reads and moves specs in
-the suite's resolved spec dir — its own `playwright.config` `testDir` when
-that names a sub-directory, else `<location>/specs`. With the row absent,
+the suite's resolved spec dir — its own `playwright.config` `testDir`,
+resolved from the location, or `<location>/specs` when that `testDir` is at
+or above the location or written as an expression, or the config names none.
+With the row absent,
 omit it and the spec dir follows the Playwright config's `testDir`, landing
 on `e2e/specs` only when the repo has no config. Pass it on every
 `migrate-specs.mjs` call in this section, `--apply` included.

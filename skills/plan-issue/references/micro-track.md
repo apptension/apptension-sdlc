@@ -32,8 +32,9 @@ Steps 6 to 10 belong to `implement-issue`.
 ## Promotion
 
 The micro track ends the moment implementation touches anything outside the
-named surface. One line in one other file is outside. The named surface
-never widens to take one more line elsewhere.
+named surface. A companion edit (step 5) is inside it. Any other line in any
+other file is outside. The named surface never widens to take one more line
+elsewhere.
 
 - Keep the branch and the diff. Revert nothing.
 - Treat none of the diff as sanctioned; judge it with the whole change.

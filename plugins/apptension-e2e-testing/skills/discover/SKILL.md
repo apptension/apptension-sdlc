@@ -302,9 +302,12 @@ settling which directory holds the app.
 
       Pass `--location <location>` whenever the `### E2E bindings` Location
       row exists, `e2e/web` included. The spec dir then follows that suite's
-      own `playwright.config` `testDir`, so a conform suite with
-      `testDir: './tests'` is audited against `<location>/tests`. A `testDir`
-      of `.` or none keeps `<location>/specs`. With the row absent, omit it
+      own `playwright.config` `testDir`, resolved from the location as
+      Playwright resolves it, so a conform suite with `testDir: './tests'` is
+      audited against `<location>/tests`, and one at `apps/e2e` with
+      `'../tests'` against `apps/tests`. A `testDir` at or above the location,
+      `.` included, one written as an expression, or none keeps
+      `<location>/specs`. With the row absent, omit it
       and the spec dir follows the Playwright config's `testDir`, or
       `<config dir>/specs` when the config names none, landing on `e2e/specs`
       only when no usable Playwright config is found. Two kinds of config
@@ -321,7 +324,9 @@ settling which directory holds the app.
       "unmatched"}`. Keep going with `untested` — this scan's candidates
       with no flow directory yet — as the survivor set for the rest of this
       step; an empty array means every candidate already has a directory,
-      not an error.
+      not an error. A `testDir` resolving outside the repo root returns
+      `{"status": "error"}` with a `message` naming the config: show it and
+      stop.
 
       Report the other two buckets before presenting the checklist below,
       every run, not only a repeat one — this is what turns a filter into
@@ -744,11 +749,17 @@ settling which directory holds the app.
       every test, and a suite's own fixture carries whatever it defines. The
       import is relative from the spec's own directory to
       `<location>/fixtures/base`. `../../fixtures/base` fits the default
-      `specs/<flow>/` layout. Count the levels again when the suite's
-      `testDir` nests deeper. A `flat` suite whose own fixture lives
+      `specs/<flow>/` layout. Count the levels again for any other spec
+      dir: a deeper `testDir`, or one outside the suite, where a spec in
+      `apps/tests/<flow>/` reaches a suite at `apps/e2e` through
+      `../../e2e/fixtures/base`. A `flat` suite whose own fixture lives
       somewhere else imports from that file. Only a suite with no fixture
       at all imports `test` and `expect` from `@playwright/test`, as
       `playwright-testing-patterns` describes.
+
+      Both examples write the test's callback inline, and every spec does
+      the same. For a spec outside the suite, which ESLint does not reach,
+      validation's missing-assertion check reads the callback in place.
 
    5. **Test data has a home already.** A path that needs data must not
       depend on a row that happens to sit in the database on the machine
@@ -796,8 +807,10 @@ settling which directory holds the app.
 
       Pass `--location` whenever the `### E2E bindings` Location row exists,
       `e2e/web` included, so approved specs land in the suite's resolved spec
-      dir — its own `playwright.config` `testDir` when that names a
-      sub-directory, else `<location>/specs` — and page objects under
+      dir — its own `playwright.config` `testDir`, resolved from the
+      location, or `<location>/specs` when that `testDir` is at or above the
+      location or written as an expression, or the config names none — and
+      page objects under
       `<location>/pages/<page>/`. With the row absent, omit it: the spec dir then
       follows the Playwright config's `testDir`, or `<config dir>/specs` when
       the config names none, landing on `e2e/specs` only when no usable
@@ -926,7 +939,7 @@ settling which directory holds the app.
       | `passed` | The suite type-checks |
       | `failed` | `tsc` reported errors. A requested spec's errors are on its entry as `invalid`. `otherFiles` lists errors in any other file, such as a page object, as `{ file, error }` |
       | `error` | The script failed without a `tsc` diagnostic, for example `tsc` is not installed; `message` carries the output |
-      | `skipped` | No suite `tsconfig.json`, no `typecheck` script, or the suite is the repo root; `reason` says which |
+      | `skipped` | No suite `tsconfig.json`, no `typecheck` script, the suite is the repo root, or a clean run over specs outside the suite, which it may not cover; `reason` says which |
 
       - **Every entry `valid`, and `typecheck.status` is `passed` or
         `skipped`**: read `lint` below.
@@ -956,8 +969,11 @@ settling which directory holds the app.
 
       A missing-assertion finding also carries `cause`, read from the
       flagged test's body. Its `ruleId` is `playwright/expect-expect` under
-      ESLint and `plugin/expect-assertion` under Biome. Route it by that
-      `cause`:
+      ESLint and `plugin/expect-assertion` under Biome. ESLint lints nothing
+      outside the suite's directory and reports such a spec with one `File
+      ignored because outside of base path` warning, so the script runs the
+      missing-assertion check on that spec's source itself and reports the
+      same finding. Route it by that `cause`:
 
       - **`misnamed-assertion`**: the test calls `<page>.assert.<name>()`
         with a `<name>` outside `^to[A-Z]`, and `methods` lists those

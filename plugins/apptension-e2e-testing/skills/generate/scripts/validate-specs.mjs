@@ -141,14 +141,25 @@ function typecheckCommand(packageManager) {
   return [['pnpm', 'yarn', 'bun'].includes(packageManager) ? packageManager : 'npm', ['run', 'typecheck']];
 }
 
+// A spec outside the suite directory, where a testDir such as '../tests' puts
+// it, lies beyond a tsconfig that includes the suite's own files.
+function isOutsideSuite(entry) {
+  return entry.runnerPath === '..' || entry.runnerPath.startsWith('../');
+}
+
 // Runs the typecheck once over the whole suite and folds its errors into the
 // per-spec results: a requested spec with a type error becomes `invalid`, and
-// errors in any other file (a page object, a fixture) are listed by file.
+// errors in any other file (a page object, a fixture) are listed by file. A
+// clean run with a requested spec outside the suite reports `skipped`, since
+// it proves nothing about that spec; a type error in one still counts.
 function runTypecheck(run, packageManager, location, locationAbsolute, entries, bySpec) {
   const reason = typecheckSkipReason(location, locationAbsolute);
   if (reason) return { status: 'skipped', reason };
   const [command, args] = typecheckCommand(packageManager);
   const { stdout, stderr, ok, spawnFailed } = run(command, args, { cwd: locationAbsolute });
+  if (ok && entries.some(isOutsideSuite)) {
+    return { status: 'skipped', reason: 'the specs sit outside the suite, so its typecheck may not cover them' };
+  }
   if (ok) return { status: 'passed' };
   const errors = spawnFailed ? new Map() : tscErrorsByFile(`${stdout}\n${stderr}`, locationAbsolute);
   if (errors.size === 0) return { status: 'error', message: cleanError(`${stderr}\n${stdout}`.trim()) };
@@ -199,7 +210,10 @@ function expectExpectCause(source, line) {
   const start = line - 1;
   let end = lines.findIndex((text, index) => index > start && TEST_CALL.test(text));
   if (end === -1) end = lines.length;
-  const body = lines.slice(start, end).join('\n');
+  return assertionCause(lines.slice(start, end).join('\n'));
+}
+
+function assertionCause(body) {
   const methods = [...new Set([...body.matchAll(ASSERT_CALL)].map((match) => match[1]))].filter(
     (name) => !MATCHER_NAME.test(name),
   );
@@ -224,6 +238,68 @@ function withAssertionCause(finding, absolute) {
   return { ...finding, ...expectExpectCause(readFileSync(absolute, 'utf8'), finding.line) };
 }
 
+// ESLint 9 lints nothing outside its config's directory, and reports such a
+// file with this one warning.
+const OUTSIDE_BASE_PATH = /^File ignored because outside of base path/;
+// test(), test.only(), .skip(), .fixme() or .fail(). Hooks, test.describe()
+// and test.step() never match.
+const TEST_FAMILY_CALL = /(?<![\w$.])test(?:\.(?:only|skip|fixme|fail))?\s*\(/g;
+const FUNCTION_ARGUMENT = /^\s*(?:async\b\s*)?(?:function\b|\([^()]*\)\s*=>|[\w$]+\s*=>)/;
+const HAS_MATCHER_CALL = /\.(?:not\.)?to[A-Z]\w*\s*\(/;
+const OPENING = '([{';
+const CLOSING = ')]}';
+
+// One call's source, from its opening parenthesis to the one that closes it,
+// read on masked code so a bracket in a string or comment never counts.
+function callExtent(code, open) {
+  let depth = 0;
+  for (let i = open; i < code.length; i += 1) {
+    if (OPENING.includes(code[i])) depth += 1;
+    else if (CLOSING.includes(code[i]) && (depth -= 1) === 0) return code.slice(open, i + 1);
+  }
+  return code.slice(open);
+}
+
+// A call's top-level arguments, given its source from parenthesis to parenthesis.
+function callArguments(call) {
+  const args = [];
+  let depth = 0;
+  let start = 1;
+  for (let i = 1; i < call.length - 1; i += 1) {
+    if (OPENING.includes(call[i])) depth += 1;
+    else if (CLOSING.includes(call[i])) depth -= 1;
+    else if (call[i] === ',' && depth === 0) {
+      args.push(call.slice(start, i));
+      start = i + 1;
+    }
+  }
+  return [...args, call.slice(start, -1)];
+}
+
+// A test case leads with its title, of any form, and passes a callback. A
+// skip condition, such as test.skip(isMobile, 'reason') or a file-level
+// test.skip(({ isMobile }) => isMobile, 'reason'), has no callback after a
+// title.
+function isTestCase(call) {
+  const [title, ...rest] = callArguments(call);
+  return !FUNCTION_ARGUMENT.test(title) && rest.some((arg) => FUNCTION_ARGUMENT.test(arg));
+}
+
+// expect-expect's check, applied to the source of a spec ESLint ignored for
+// lying outside the suite, where a testDir such as '../tests' puts it: a test
+// case whose call makes no matcher-named call asserts nothing. The finding
+// matches the rule's own, so the generate skill routes it the same way.
+function missingAssertionFindings(targetPath, absolute) {
+  const code = maskNonCode(readFileSync(absolute, 'utf8'));
+  const file = relative(targetPath, absolute).replace(/\\/g, '/');
+  return [...code.matchAll(TEST_FAMILY_CALL)].flatMap((match) => {
+    const call = callExtent(code, match.index + match[0].length - 1);
+    if (!isTestCase(call) || HAS_MATCHER_CALL.test(call)) return [];
+    const line = code.slice(0, match.index).split('\n').length;
+    return [{ file, line, ruleId: 'playwright/expect-expect', severity: 'warning', message: 'Test has no assertions', ...assertionCause(call) }];
+  });
+}
+
 // ESLint exits 1 when any message is an error and still prints its JSON, so
 // the exit code is not read.
 function runEslint(run, packageManager, targetPath, locationAbsolute, entries) {
@@ -238,7 +314,8 @@ function runEslint(run, packageManager, targetPath, locationAbsolute, entries) {
   }
   const findings = files.flatMap((file) => {
     const absolute = isAbsolute(file.filePath) ? file.filePath : join(locationAbsolute, file.filePath);
-    return (file.messages ?? []).map((message) => {
+    const messages = file.messages ?? [];
+    const reported = messages.map((message) => {
       const finding = {
         file: relative(targetPath, absolute).replace(/\\/g, '/'),
         line: message.line,
@@ -248,6 +325,8 @@ function runEslint(run, packageManager, targetPath, locationAbsolute, entries) {
       };
       return message.ruleId === 'playwright/expect-expect' ? withAssertionCause(finding, absolute) : finding;
     });
+    const ignored = messages.some((message) => message.ruleId === null && OUTSIDE_BASE_PATH.test(message.message));
+    return ignored ? [...reported, ...missingAssertionFindings(targetPath, absolute)] : reported;
   });
   return findings.length === 0 ? { status: 'passed' } : { status: 'findings', findings };
 }

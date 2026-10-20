@@ -46,7 +46,9 @@ Done when the section is found, or the run has stopped.
 
 The tracker is a property of the ticket reference. A URL's host wins over
 the `Issue tracker` binding, which reads GitHub Issues or `Jira, project
-key <KEY>, site <site>` (for example `your-company.atlassian.net`).
+key <KEY>, site <site>` (for example `your-company.atlassian.net`). A repo
+working several projects on one site records `project keys ABC and XYZ`;
+`manage-jira-ticket` defines the multi-key row.
 
 | Reference | Under a GitHub tracker | Under a Jira tracker |
 |---|---|---|
@@ -60,12 +62,12 @@ Check a Jira reference against the `Issue tracker` row:
 | Check | On a mismatch |
 |---|---|
 | A Jira URL's host against the recorded site | **Hard stop**, with no appeal: another company's Jira |
-| A key's prefix against the recorded project key | **Stop and ask.** The human confirms the key or fixes the `Issue tracker` row |
+| A key's prefix against the recorded project keys | Passes when it matches any of them. Otherwise **stop and ask.** The human confirms the key or adds it to the `Issue tracker` row |
 
-The key-prefix question:
+The key-prefix question, naming every recorded key:
 
 > The bindings name project `GA`, and this argument is `ABC-123`. Confirm
-> it, or fix the `Issue tracker` row.
+> it, or add `ABC` to the `Issue tracker` row.
 
 The tracker picks the tracker skill: GitHub is `manage-github-issue`, Jira
 is `manage-jira-ticket`. A GitHub issue URL in a Jira-tracked repo stays on
@@ -100,7 +102,7 @@ Jira-tracked repo needs neither.
 | Dependencies resolved | Open work must land first | **Stop and say so** |
 | Working tree clean | Any change or untracked file, except untracked files under `docs/superpowers/specs/`, `docs/superpowers/plans/` and `.superpowers/` | Stop |
 | `origin` fetched | The fetch fails | Stop |
-| Jira, when the run performs step 4: `Tracker statuses` maps `In progress` to a concrete status (`none` passes) | The row is absent, or `In progress` is `unknown` | **Stop** before anything moves or is assigned. The human adds the row or answers the value, or reruns `setup` |
+| Jira, when the run performs step 4: `Tracker statuses` maps `In progress` to a concrete status for the ticket's project (`none` passes) | The row is absent, has no set for the ticket's project, or `In progress` is `unknown` | **Stop** before anything moves or is assigned. The human adds the row or answers the value, or reruns `setup` |
 
 Done when every check that applies has passed, or the run has stopped.
 

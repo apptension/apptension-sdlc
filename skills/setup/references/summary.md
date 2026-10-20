@@ -54,6 +54,28 @@ Where step 4 composed no `.mcp.json` because an existing one does not
 parse, say so in `Written`, so an operator whose entry was left alone
 learns it from the run.
 
+## The E2E line
+
+Every summary prints exactly one E2E line, after the groups. It reports the
+`e2e-scaffold` entry and `apptension-e2e-testing` both, so neither appears
+anywhere else. Print the first row that matches the run:
+
+| Case | Line |
+|---|---|
+| Suite found at step 1, plugin present | E2E: suite at `<spec dir>`, bound in `### E2E bindings` |
+| Suite found at step 1, plugin absent | E2E: suite at `<spec dir>`, but the E2E plugin is not loaded, so issue work skips E2E tests. `<install line>` |
+| Approve prompt `no` | E2E: nothing written, your E2E answer included. The next run asks again |
+| Answered no | E2E: not adopted. The next run asks again |
+| Answered yes, plugin absent | E2E: waiting on the plugin. `<install line>`, then re-run setup in a new session |
+| Backed out in `e2e-setup` | E2E: declined in `e2e-setup`, recorded as not adopted |
+| Set up | E2E: set up at `<spec dir>`, plus `<n>` smoke specs when `discover` ran. When `e2e-setup` kept the stub login, add: the login is a stub until `<keys>` are filled, then run `e2e-setup` again |
+| Incomplete `conform` | E2E: the suite at `<location>` lacks `<missing>`. Run `e2e-setup` to fill it |
+| Failure | E2E: `e2e-setup` stopped at `<step>`. Run `e2e-setup` to resume |
+
+When the `e2e-scaffold` probe came back `present` and no `Location` row in
+`### E2E bindings` points at that path's directory, add the path it checked:
+`<path>` exists, but `### E2E bindings` binds no suite there.
+
 Close with the filed issues: they are worked one at a time through the
 `dev-flow` skill, like any other issue in the tracker, and now have the
 bindings they would otherwise have guessed. Setup starts none of them and

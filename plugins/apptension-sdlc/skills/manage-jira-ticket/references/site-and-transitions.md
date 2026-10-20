@@ -35,13 +35,14 @@ the recorded site:
 ## Checking for a transition-name collision
 
 `jira_transition` matches a transition **name** before a destination
-**status**. Before the first transition performed in this session, call
-once:
+**status**. Before the first transition performed in this session in the
+ticket's project, call once:
 
     jira_describe_project(projectKey: "<key>", issueType: "<issue type>")
 
-Use the `Issue tracker` key and the issue type from the read. Keep the
-response; later checks reuse it with no second call.
+Use the ticket's project as the key and the issue type from the read. Keep
+the response; later checks in the same project reuse it with no second
+call.
 
 Its transition edges carry `name`, `from` and `to`; a global edge has
 `from: "*"`. Filter to edges whose `from` is the ticket's current status,
@@ -133,12 +134,12 @@ Every operation of this skill uses this table.
 | The argument's site ≠ the recorded site | **Hard stop.** Another company's Jira |
 | The site of a standalone `plan-issue` comment ≠ the recorded site | **Hard stop**, before the `Ready` transition, after one comment landed. Point the entry at the recorded site, then delete the comment by hand |
 | The site of the assignment ≠ the recorded site | **Hard stop**, after one assignment landed. Point the entry at the recorded site, then undo the assignment by hand |
-| The argument's key prefix ≠ the recorded project key | Confirm, or fix the bindings row |
+| The argument's key prefix is none of the recorded keys | Confirm, or add the key to the bindings row |
 | [Transition-name collision](#checking-for-a-transition-name-collision) | **Stop before transitioning.** Fix `Tracker statuses` or rename the transition |
 | `jira_transition` refuses, naming candidates | Name which, by fixing the workflow or the row |
 | `jira_transition` reports the target unavailable from here | Fix `Tracker statuses`, or move the ticket by hand |
 | `jira_transition` returns a status other than the recorded one | **Stop.** Fix the workflow or the row |
-| `Tracker statuses` absent, or `unknown` for the stage needed | Add the row or answer the value, or rerun `setup` |
+| `Tracker statuses` absent, without a set for the ticket's project, or `unknown` for the stage needed | Add the row or the project's set, or answer the value, or rerun `setup` |
 | A bare issue number under a Jira tracker | Say which ticket, a key or a GitHub URL |
 
 `run-preflight` checks the argument's site and key prefix before any read,

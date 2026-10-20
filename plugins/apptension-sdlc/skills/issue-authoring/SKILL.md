@@ -338,6 +338,22 @@ entry serves every repo on its site and each of them has its own key, so
 a key left to the server's own default is right for one repo and quietly
 wrong for the rest.
 
+A row recording several keys (`Jira, project keys ABC and XYZ, site
+<site>`) needs a target project before the Epic lookup. Take the key the
+human named for this issue, and otherwise the row's first key. The target
+is always a recorded key: a named key the row lacks, a typo included, stops
+before any Jira call and asks the human to pick a recorded key or add the
+new one to the row, in the draft's answer too. The draft states the target
+on a `Project:` line above the `Epic:` line, so the human approves the
+project with the rest of the issue:
+
+    Project: ABC, one of ABC and XYZ
+
+A different recorded key in the answer reruns the Epic lookup against it and puts
+the revised draft, with its new `Project:` and `Epic:` lines, before the
+human again. Filing waits for a yes on that draft. A single-key row adds
+no `Project:` line.
+
 ### Which Epic the issue files under
 
 The draft names the Epic, so the human approves the parent with the rest

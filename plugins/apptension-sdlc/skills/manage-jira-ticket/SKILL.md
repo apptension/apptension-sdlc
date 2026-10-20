@@ -9,9 +9,23 @@ The caller has resolved the ticket to Jira and read the Dev flow bindings.
 Two rows drive this skill:
 
 - `Issue tracker`: `Jira, project key <KEY>, site <site>`, for example
-  `your-company.atlassian.net`. This is the recorded site.
+  `your-company.atlassian.net`. This is the recorded site. A repo that
+  takes tickets from several projects on that site records them all:
+  `Jira, project keys ABC and XYZ, site <site>`, or `ABC, DEF and XYZ` for
+  three. These are the recorded keys, and the first is the default
+  project.
 - `Tracker statuses`: the Jira status recorded for each stage
-  (`In progress`, `In review`, `Ready`), or `none`.
+  (`In progress`, `In review`, `Ready`), or `none`. One unprefixed set
+  serves every recorded key. Projects whose workflows differ get one set
+  each, led by the key and separated by `;`:
+
+      ABC: In progress → `In Progress`, In review → `Code Review`; XYZ: In progress → `Doing`, In review → none
+
+**The ticket's project** is its key's prefix: `ABC` for `ABC-12`. Every
+operation that reads a status or passes a project key uses the ticket's
+project, and reads the status set led by that key, or the unprefixed set.
+A recorded key with neither a set of its own nor an unprefixed set to fall
+back on reads as `Tracker statuses` absent.
 
 Call the tool whose server is named `jira`, or the single tool matching the
 suffix when no server has that name, per

@@ -151,14 +151,17 @@ Read [references/audit.md](references/audit.md) for the entry flags, the
 `labels` rules, the `release_age` result and the project verification
 discovery.
 
-Check the plugins with `check-sdlc-plugins`'s `Check availability`. Its
+Check the plugins with `check-sdlc-plugins`'s `Check availability`, and
+ask it about `apptension-e2e-testing` as well: that plugin's `present` or
+`absent` picks the gate's E2E wording and approval item 7's first row. Its
 stop result (the harness cannot list its own skills) does not stop setup:
 report it in step 6, outside the groups, as a check that did not run. With
 `check-sdlc-plugins` missing from the session, report the same line and say
 `apptension-sdlc` has to be installed in this harness. A missing plugin is
 session state, fixed by whoever runs the session, so it never becomes an
 issue. Report it in step 6 on its own line with the line
-`check-sdlc-plugins`'s `Install path for this harness` returns. A missing
+`check-sdlc-plugins`'s `Install path for this harness` returns, except
+`apptension-e2e-testing`, which the summary's E2E line reports. A missing
 plugin is not an escalation trigger and does not stop setup. Without
 `superpowers`, `dev-flow` runs reduced mode, a weaker process the operator
 should choose knowingly: say what it gives up, per `check-sdlc-plugins`.
@@ -262,9 +265,11 @@ path an item writes to [the run's file list](#the-runs-file-list).
    `setup-verification-maintenance` with the approved configuration and
    rendered files. Reuse that approval when the files match; a changed
    proposal returns to the gate. Leave the install uncommitted.
+7. When the E2E question was answered yes, set up E2E: read
+   [references/e2e.md](references/e2e.md).
 
 Approval items 3 and 4 make no call against another tracker. Approval
-items 5 and 6 write repo files under any tracker.
+items 5, 6 and 7 write repo files under any tracker.
 
 On `no`, nothing happens, and the run goes to step 6.
 
@@ -293,17 +298,17 @@ bindings row, each in exactly one group:
 | Skipped as duplicate | Ids already open under `repo-setup`, with numbers |
 | Candidates | Each one, and how the human resolved it |
 
+The `e2e-scaffold` entry goes into no group: the summary's E2E line
+reports it.
+
 Report any missing prerequisite plugin outside the groups, with its
 install command. An `unknown` that never surfaces looks like a pass, and an
 unreported `optional:` gap or `solo` hold-back is one the repo never hears
 about.
 
-Before printing, run what the gate released, in the gate's write order:
-
-1. the E2E scaffold, when the gate named it: read
-   [references/e2e.md](references/e2e.md);
-2. the orchestrator, when the `Task orchestrator` row names one: read
-   [references/orchestrator.md](references/orchestrator.md).
+Before printing, run the orchestrator the gate released, when the `Task
+orchestrator` row names one: read
+[references/orchestrator.md](references/orchestrator.md).
 
 Print the summary per [references/summary.md](references/summary.md). Then
 [land the run](#land-the-run).
@@ -328,11 +333,11 @@ The list holds every path this run wrote, added as each write happens:
 
 | Writer | Paths |
 |---|---|
-| Approval item 1, and the E2E row rewrites | The bindings file, `CLAUDE.md` or `AGENTS.md` |
+| Approval items 1 and 7 | The bindings file, `CLAUDE.md` or `AGENTS.md` |
 | Approval item 2 | `.mcp.json` and `.claude/settings.json` |
 | Approval items 5 and 6 | Each path `code-review-setup`, `install-task-template`, release-age Configure and `setup-verification-maintenance` report writing |
+| Approval item 7 | Each path `e2e-setup` and `discover` report writing |
 | The orchestrator | Each file `cezar-setup` reports writing |
-| The E2E scaffold | Each path `e2e-setup` and `discover` report writing |
 
 An installer's report is the source for its paths. A writer that left a
 file unchanged, such as an installer that found its files current, adds
@@ -425,6 +430,7 @@ rows, so whatever the SDLC added since the last run surfaces as a gap:
 | An earlier run filed the gap | Skips it: dedup keys on the `repo-setup` marker (step 5) |
 | The orchestrator configuration drifted from the bindings | Reconfigures it and reports which values moved ([orchestrator.md](references/orchestrator.md)) |
 | One of the gate's four rows is still `unknown` | Asks it again at the gate |
+| No suite bound in `### E2E bindings` | Asks the E2E question again, defaulting to no after a `not adopted` |
 
 The landing offer then covers exactly what the re-run wrote. A re-run after
 a partial first run is how to resume one.

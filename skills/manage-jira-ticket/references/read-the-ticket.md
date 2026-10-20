@@ -19,8 +19,8 @@ the bindings. One call returns the body and every comment:
   passing the cursor back untouched.
 - Read the title, body, labels, SDLC area, any linked spec or plan, and
   every comment.
-- Keep the `status` field and the issue type in the session. Moving the
-  ticket uses both.
+- Keep the `status` field, the `sprint` field and the issue type in the
+  session. Moving the ticket uses all three.
 
 This read proves the credential. A rejected token stops
 the run here, with `401` in the message and no error code: see

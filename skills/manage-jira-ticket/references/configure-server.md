@@ -75,7 +75,8 @@ values.
 ### Composing the repo's `.mcp.json`
 
 - **`JIRA_BASE_URL`** is `https://` followed by the host recorded in `Issue
-  tracker` (`Jira, project key <KEY>, site <site>`), verbatim, with any
+  tracker` (`Jira, project key <KEY>, site <site>`, or `project keys` for
+  several projects), verbatim, with any
   scheme a human typed stripped so the prefix is never doubled. The host
   may be `your-company.atlassian.net` or a custom domain. Never append
   `.atlassian.net`.

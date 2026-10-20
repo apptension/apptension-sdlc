@@ -28,7 +28,7 @@ Scan the last ~300 commit subjects and ~100 merged pull-request titles for
 
 | Evidence | Result |
 |---|---|
-| A prefix in at least five of them, and the most frequent prefix found | Propose it as the Jira project key. It goes to the gate with the site question, never written on its own |
+| A prefix in at least five of them, and the most frequent prefix found | Propose it as the Jira project key. Every other prefix in at least five of them is a candidate second key. All go to the gate with the site question, never written on their own |
 | Below that, and no Jira-shaped reference at all | GitHub-tracked. Nothing asks |
 | Below that, with at least one Jira-shaped reference | Ambiguous. Propose nothing; the gate asks whether the repo is Jira-tracked |
 | An existing `Issue tracker` row already naming Jira | Carry it over as-is and skip the regex |
@@ -36,8 +36,10 @@ Scan the last ~300 commit subjects and ~100 merged pull-request titles for
 Five, because a lone noisy prefix with no competitor is the most frequent
 by default: three stray `PR-N` references must not make a Jira repo. The
 regex also matches `UTF-8`, `ISO-8601`, `SHA-256`, `RFC-2119`, `PR-42` and
-`GH-123`. Dominance removes that noise, so use no stoplist. A carried row
-skips the regex: the regex never overrides a value a human set.
+`GH-123`. Dominance removes that noise, so use no stoplist. A candidate
+second key can still be noise such as `UTF-8`, which is why the gate asks
+before any second key is written. A carried row skips the regex: the regex
+never overrides a value a human set.
 
 Whenever the effective tracker is Jira (proposed, ambiguous, or carried
 with a value missing), the gate asks the Jira questions in
@@ -60,29 +62,34 @@ only step that acts on it.
 ## Verification and E2E
 
 **`E2E` row.** Read the `### E2E bindings` section's `Location` row in the
-bindings file, and resolve it to a spec dir by the rule `generate` applies:
-read `<Location>`'s own `playwright.config.{ts,js,mjs,cjs}`, that location
-only.
+bindings file. A suite is bound when `<Location>` holds a
+`playwright.config.{ts,js,mjs,cjs}`. Resolve a bound suite to its spec dir
+by the rule `generate` applies, reading that config only. Its `testDir`
+resolves from `<Location>`, as Playwright resolves it.
 
-| Found | Spec dir |
+| Found | `E2E` row |
 |---|---|
-| A `testDir` naming a sub-directory | `<Location>/<testDir>`, so `testDir: './tests'` records `<Location>/tests` |
-| A `testDir` of `.`, none named, or no config | `<Location>/specs` |
-| No section or no `Location` row: a `playwright.config.` in `e2e/web/` with an extension `e2e-setup` supports (`.ts`, `.js`, `.mjs`, `.cjs`) | The spec dir that config sets |
-| Nothing, and the human declined `e2e-setup` at the gate | `not adopted` |
-| Nothing, and nobody answered | `unknown` |
+| A bound suite whose `testDir` is at or above `<Location>`, `.` included, is an expression such as `join(__dirname, 'tests')`, or is not named | `<Location>/specs`, where `generate` writes specs: it reads `testDir` only as a string literal |
+| A bound suite whose `testDir` resolves outside the repo root | `unknown` as the audit's result, with the config named on the `Could not determine` line. Step 4 keeps the value an existing row holds |
+| Any other bound suite | Its resolved `testDir`, repo-relative: `testDir: './tests'` records `<Location>/tests`, and `'../tests'` at `apps/e2e` records `apps/tests` |
+| No bound suite, and the row already reads `not adopted` | `not adopted` |
+| No bound suite | `unknown` |
 
-A `playwright.config.*` elsewhere that `Location` does not point at is
-another suite, and earns no credit.
+No bound suite covers a missing section, a missing `Location` row, and a
+`Location` whose config is gone. A `playwright.config.*` elsewhere that
+`Location` does not point at is another suite, and earns no credit. The
+gate's E2E question settles the row when no suite is bound, per
+[gate.md](gate.md#the-e2e-question).
 
 **E2E verification command.** Add one only when a scaffold resolved and at
 least one `*.smoke.spec.*` file exists under the `E2E` row's spec dir. A
 fresh scaffold with `discover` declined has zero specs, and a smoke run
 against none fails falsely.
 
-- The command is `cd <spec dir's package root> && <detected manager> run
+- The command is `cd <Location's package root> && <detected manager> run
   test:e2e:smoke`, when that script exists. The script lives in the
-  suite's own `package.json`, so the `cd` is required.
+  suite's own `package.json`, so the `cd` is required. It starts from
+  `<Location>`, because the spec dir can sit outside the suite.
 - Fall back to `test:e2e` only when `e2e-setup` wrote the scaffold (status
   `ok`). A `conform` scaffold's `package.json` belongs to the repo's
   authors, and its `test:e2e` may be absent or run far more.

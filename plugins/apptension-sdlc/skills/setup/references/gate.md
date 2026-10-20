@@ -57,6 +57,41 @@ nothing, like `unknown`, but `unknown` brings the question back on every
 re-run and `none` records a settled decision. Only this row has the
 fourth state.
 
+### The E2E question
+
+Step 1's `E2E` row decides it, whether or not `apptension-e2e-testing` is
+in the session:
+
+| Step 1 found | Do |
+|---|---|
+| A bound suite whose `testDir` resolves outside the repo root | Ask nothing. The `Could not determine` line names its config |
+| A bound suite | Print `E2E suite: <spec dir>, from ### E2E bindings` under the bindings table, and ask nothing |
+| No bound suite | Ask the question below, beside the Task orchestrator question |
+
+```
+E2E tests: no end-to-end test suite is bound to this repo yet. A yes runs
+e2e-setup after you approve: it proposes a location and layout from this
+repo's own stack and shows them before writing anything. Issues worked
+through this flow can then get browser tests written for them.
+(yes / no, enter accepts yes)
+```
+
+Apply every change below whose condition holds:
+
+| Condition | Change to the prompt |
+|---|---|
+| The row reads `not adopted` | It opens with "This repo answered no last time." and its last line reads `(yes / no, enter accepts no)` |
+| The row names a spec dir that no bound suite backs, carried from an earlier run | It opens with "The `E2E` row names `<spec dir>`, but `### E2E bindings` binds no suite there, so issue work skips E2E tests. A yes lets e2e-setup find and bind that suite." |
+| Step 2 found `apptension-e2e-testing` `absent` | The sentence starting "A yes runs e2e-setup" reads "A yes prints how to install the E2E plugin, and a setup run in a new session then sets the suite up." |
+
+| Answer | Composed `E2E` row | Approve prompt |
+|---|---|---|
+| yes | `unknown`, until approval item 7 runs | Names the E2E effect |
+| no | `not adopted` | Leaves the E2E effect out |
+
+The question returns on every run until a suite is bound, and a
+`not adopted` row sets its default to no.
+
 ### Resolving the board view
 
 After a `Board` answer names a GitHub Project, or a carried row names one
@@ -156,22 +191,26 @@ inherits the rule.
 | Bindings | Always |
 | Issues | The tracker is GitHub Issues |
 | Orchestrator | The `Task orchestrator` row names a supported orchestrator and this machine is not configured to what the bindings derive. That covers the developer who just answered and every later clone |
-| E2E scaffold | `apptension-e2e-testing` is in the session, the `e2e-scaffold` entry came back `missing`, and the `E2E` row is neither `not adopted` nor a spec dir |
+| E2E scaffold | The E2E question was answered yes |
 
 The orchestrator sentence never says *because you named Cezar*: most
 readers cloned a repo where someone else did. A `none`, `unknown` or
 absent row, or a machine already configured to match, leaves the effect
 out.
 
-The E2E effect reads: "And this repo's E2E scaffold gets set up:
-`e2e-setup` writes `e2e/web/` from the repo's own package manager and
-stack, shown before anything is written, the same as the bindings table
-above." It releases the scaffold only. Proposing smoke tests reads and
-boots the app, so step 6 asks it separately. The `E2E` row is the recorded
-answer that stops the offer repeating: the probe checks one path, so a repo
-that declined, or whose suite lives where `### E2E bindings` says, comes
-back `missing` every run. The scaffold is a repo artifact, so once one
-developer runs it the effect does not return for later clones.
+The E2E effect has two wordings, picked by step 2's `present` or `absent`
+for `apptension-e2e-testing`:
+
+- `present`: "And an E2E suite gets set up: `e2e-setup` proposes its
+  location and layout, shown before anything is written."
+- `absent`: "And E2E setup starts once its plugin is installed:
+  `apptension-e2e-testing` is not loaded in this session, so setup prints
+  the install line."
+
+It releases the scaffold only. Proposing smoke tests reads and boots the
+app, so approval item 7 asks it separately. The scaffold is a repo
+artifact: once one developer runs it, `### E2E bindings` binds the suite,
+and later clones get the found line in place of the question.
 
 The `Already filed, skipping`, `Could not determine`, `Installing
 instead`, and on `solo` the `Not filed, this repo is not ours` lines are
@@ -195,7 +234,7 @@ bare verbs beside a sentence about a file read as if they might.
 |---|---|
 | `yes` | Run the post-approval sequence in step 5 |
 | `drop some`, `edit a title` | Revise the issue table and print the prompt again |
-| `no` | Write nothing, create no label, file nothing, and go to step 6. `no` declines bindings and issues together |
+| `no` | Write nothing, create no label, file nothing, and go to step 6. `no` declines bindings and issues together, and the E2E answer with them: a `not adopted` it composed stays unwritten |
 
 ## Non-GitHub tracker
 

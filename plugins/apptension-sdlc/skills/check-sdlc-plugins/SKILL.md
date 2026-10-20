@@ -15,7 +15,7 @@ a human who lacks one.
 |---|---|---|---|
 | `superpowers` | `superpowers@<the Apptension marketplace you added>` | `dev-flow`, `plan-issue`, `implement-issue`, `pr-checks` | [Reduced mode](#reduced-mode) |
 | `apptension-frontend-craft` | Optional | `implement-issue` and `issue-authoring` load its craft skills for user-facing UI | The craft bar holds either way. Never a stop |
-| `apptension-e2e-testing` | Optional | `implement-issue` step 8 calls its `generate` skill where the repo has an E2E scaffold and a human confirmed E2E tests for the ticket | Step 8 skips silently. Never a stop |
+| `apptension-e2e-testing` | Optional | `implement-issue` step 8 calls its `generate` skill where `### E2E bindings` names a suite and a human confirmed E2E tests for the ticket. `setup` runs its `e2e-setup` at approval item 7 | Step 8 skips silently. At approval item 7, `setup` prints the plugin's install line and leaves the `E2E` row `unknown`. Never a stop |
 
 `superpowers` is the one plugin whose absence changes a run. Any source
 satisfies it: `superpowers@apptension-sdlc` from the Apptension marketplace,
@@ -30,9 +30,9 @@ The caller names the operation.
 
 | Operation | Called when | Returns |
 |---|---|---|
-| [Check availability](#check-availability) | A caller decides its mode: `run-preflight` step 5, `pr-checks` in a fresh session, `setup` step 2 | `full`, `reduced`, or a stop |
+| [Check availability](#check-availability) | A caller decides its mode: `run-preflight` step 5, `pr-checks` in a fresh session, `setup` step 2, which also asks about `apptension-e2e-testing` | `full`, `reduced`, or a stop. For `apptension-e2e-testing`: `present` or `absent` |
 | [Announce reduced mode](#announce-reduced-mode) | Check availability returned `reduced` | The one message, sent |
-| [Install path for this harness](#install-path-for-this-harness) | A caller hands a human the install step: the announcement, `setup`'s summary, `cezar-setup`, `pr-checks` in a fresh session | The line for the harness in use |
+| [Install path for this harness](#install-path-for-this-harness) | A caller hands a human the install step for a plugin it names: the announcement, `setup`'s summary and approval item 7, `cezar-setup`, `pr-checks` in a fresh session | The line for that plugin and the harness in use |
 
 ### Check availability
 
@@ -52,6 +52,13 @@ The stop fails closed. "Not installed" and "cannot see" look the same
 there, and guessing `reduced` silently downgrades a developer who has
 `superpowers`.
 
+A caller can also ask about `apptension-e2e-testing`, as `setup` step 2
+does. Return `present` or `absent` by the same rule: its skills, `e2e-setup`
+among them, appear in the listing or they do not. A harness that cannot
+list its own skills returns `absent` for this plugin, so the caller prints
+its install line and carries on: an optional plugin fails toward the
+install line. The mode comes from `superpowers` alone.
+
 Done when the result is with the caller.
 
 ### Announce reduced mode
@@ -66,8 +73,8 @@ Code:
 > their inline equivalents. Install it with
 > `/plugin install superpowers@apptension-sdlc` for the full track.
 
-Other harnesses keep the first two parts and end with their line from
-[Install path for this harness](#install-path-for-this-harness).
+Other harnesses keep the first two parts and end with their `superpowers`
+line from [Install path for this harness](#install-path-for-this-harness).
 
 Once per run, never per step: the developer chose the substitution.
 
@@ -75,9 +82,11 @@ Done when the message is sent.
 
 ### Install path for this harness
 
-This table is the complete install guidance: hand the human the line for
-their harness, verbatim. Every path works without private marketplace
-access.
+The caller names the plugin. These tables are the complete install
+guidance: hand the human the line for that plugin and their harness,
+verbatim. Every path works without private marketplace access.
+
+#### `superpowers`
 
 | Harness | What to hand the human |
 |---|---|
@@ -92,6 +101,19 @@ registered by its own `opencode.json` entry or `pi install`. Never add it
 to `.opencode/apptension.json` or `.pi/apptension.json`: those selectors
 register this toolkit's local plugins only and reject an external one with
 an error.
+
+#### `apptension-e2e-testing`
+
+| Harness | What to hand the human |
+|---|---|
+| Claude Code | `/plugin install apptension-e2e-testing@<the Apptension marketplace you added>`. Installed and disabled: `/plugin enable apptension-e2e-testing@<the same marketplace>` |
+| Cursor | Install `apptension-e2e-testing` from the Apptension marketplace already added |
+| Codex | Install `apptension-e2e-testing` from the Apptension marketplace already added |
+| OpenCode | Add `"apptension-e2e-testing"` to the `plugins` array of the `apptension.json` selector you already keep, then restart OpenCode |
+| Pi | Add `"apptension-e2e-testing"` to the `plugins` array of the `apptension.json` selector you already keep |
+
+Once the plugin is installed, run the calling skill again in a new
+session, where its skills are in the listing.
 
 Done when the caller has the line.
 
