@@ -1,0 +1,38 @@
+  # Automated code review. It starts when the jobs in needs finish, on any
+  # outcome, so no job holds a runner while it waits. The model keys go to this
+  # call alone. The called jobs narrow these permissions; only its publisher
+  # writes.
+  review:
+    name: Review
+    needs: %%CI_NEEDS%%
+    if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+    permissions:
+      actions: read
+      contents: write
+      issues: read
+      pull-requests: write
+    uses: %%REVIEW_USES%%
+    secrets:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+
+  # The required check. A called workflow's jobs show as "Review / <job>", so
+  # the required name lives here. Off a pull request it carries another name:
+  # a skipped job reports success and must never satisfy the required check.
+  review-result:
+    name: ${{ github.event_name == 'pull_request' && 'Automated Code Review' || 'Automated Code Review (not a pull request)' }}
+    needs: [review]
+    if: ${{ always() && github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require a completed review
+        env:
+          REVIEW_RESULT: ${{ needs.review.result }}
+        run: |
+          if [ "$REVIEW_RESULT" = success ]; then
+            exit 0
+          fi
+          echo "::error::The review ended '$REVIEW_RESULT'. Its Review / Review verdict job names the reason." >&2
+          exit 1

@@ -95,10 +95,14 @@ Settle every check before anything moves. Each passes or stops. The two
 Jira checks run only when step 2 resolved Jira, so a GitHub URL read in a
 Jira-tracked repo needs neither.
 
+Invoke `refine-scope`'s `Check the scope` with the ticket step 3 read,
+and handle its verdict as that operation says. A stop it raises ends the
+run. If `refine-scope` is missing from the session, stop and say
+`apptension-sdlc` has to be installed in this harness.
+
 | Check | Fails when | On failure |
 |---|---|---|
 | Ticket open, no pull request | It is closed, or has a pull request attached | Stop |
-| Acceptance criteria concrete | They read as an open question, not requirements | Stop |
 | Dependencies resolved | Open work must land first | **Stop and say so** |
 | Working tree clean | Any change or untracked file, except untracked files under `docs/superpowers/specs/`, `docs/superpowers/plans/` and `.superpowers/` | Stop |
 | `origin` fetched | The fetch fails | Stop |

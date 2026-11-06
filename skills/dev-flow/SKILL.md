@@ -55,31 +55,26 @@ If `plan-issue`, `implement-issue`, `run-preflight`, `manage-github-issue`,
 1. Invoke `plan-issue` on the ticket, saying it runs under `dev-flow`.
    It runs steps 1, 2, 4 and 5: read, pre-flight, In progress and
    self-assign, and the design gate through the human's approval. When
-   the ticket already has a Plan handoff, it picks that plan up and
-   skips the gate.
+   the ticket has a current Plan handoff, it picks that plan up and
+   skips the gate. A stale handoff runs the gate, as `plan-issue` says.
+   Product decisions the human sends back at the gate end the run
+   there, as `refine-scope`'s `Confirm product decisions` says: steps 2
+   and 3 do not run.
 2. Invoke `implement-issue` on the same ticket, saying it runs under
    `dev-flow`, with the plan from step 1. It asks the execution method
    for a writing-plans plan in full mode, then runs step 3 and steps 6 to 10, through
    the draft PR and `pr-checks`.
 3. Invoke `log-friction` once, saying it runs under `dev-flow`, at the
-   first of these in the `pr-checks` loop: the pull request is
-   **settled**, the loop hands off, or the pull request merges. Settled
-   is one poll reading all four: mergeability `MERGEABLE`, every check on
-   the head passed, every inline thread answered, and the newest
-   `github-actions` review on the head commit, which this prints `true`
-   for. `gh pr view` reads the bot as `github-actions` and the REST API
-   as `github-actions[bot]`, so the filter takes both:
-
-   ```bash
-   gh pr view <N> --json headRefOid,reviews --jq \
-     '.headRefOid == ([.reviews[] | select(.author.login | test("^github-actions(\\[bot\\])?$"))] | last | .commit.oid)'
-   ```
-
-   A review on the head means no further round arrives without a push.
-   After a settled run the loop keeps watching; after a handoff or merge
-   run it stops as `pr-checks` says. A stop on the
-   human's word, or a pull request closed without merging, ends the run
-   without it.
+   first of these in the `pr-checks` loop: the loop hands off, or the
+   pull request merges. The handoff comes when the pull request is
+   **settled**: one poll reads it `MERGEABLE`, green apart from inherited
+   failures, every inline thread answered, with no automated round able
+   to arrive. `pr-checks`' "Running out of work is a handoff" holds the
+   signals and the commands. The loop then stops, or, when the human
+   approves a `Manual review trigger`, posts it and keeps watching, as
+   `pr-checks` says. `log-friction` still runs once, at the first handoff. A
+   stop on the human's word, or a pull request closed without merging,
+   ends the run without it.
 
 A plan made in this run stays in the session, and nothing is posted to
 the ticket.

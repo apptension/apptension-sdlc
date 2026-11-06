@@ -48,11 +48,16 @@ Standalone only. After `run-preflight` returns, and before any branch:
 
    > No plan handoff on this ticket. Run `plan-issue` on it first.
 
-2. Check the `pr-checks` skill is in the session's skill listing. Missing:
+2. Invoke `refine-scope` to check the handoff by `Plan handoff freshness`
+   in its marker reference. A stale handoff stops the run. Name the
+   handoff and the newer Scope refined comment by their URLs and creation
+   times, and say to run `plan-issue` first.
+
+3. Check the `pr-checks` skill is in the session's skill listing. Missing:
    stop before step 3 and say `apptension-sdlc` has to be installed in this
    harness.
 
-Done when both pass.
+Done when the handoff is current and `pr-checks` is available.
 
 ## The execution method
 
@@ -73,15 +78,18 @@ Ask once, and wait for the answer:
 > (`executing-plans`)? (subagent / inline)
 
 Step 6 runs the plan under the answer: `superpowers:subagent-driven-development`
-or `superpowers:executing-plans`. Done when the human has answered.
+or `superpowers:executing-plans`. Tell the skill to end its result with a
+**Deferred minors** list: every Minor finding its final review deferred, one
+line each with `path:line`, or `none`. Step 6 re-grades from that list. Done
+when the human has answered.
 
 ## 3. Workspace
 
 Read [references/workspace.md](references/workspace.md) and follow it in
 order: resolve the integration branch from the bindings' `Branching model`
-row, prune merged worktrees, cut the branch off `origin/<integration
-branch>` with `--no-track`, then add ignore rules for the planning working
-files.
+row, prune merged worktrees unless the session runs in a borrowed worktree,
+cut the branch off `origin/<integration branch>` with `--no-track`, then add
+ignore rules for the planning working files.
 
 Name the branch `<type>/<slug>`. `<type>` is the work's commit type (`feat`,
 `fix`, `docs`, `chore`, `refactor`, `ci`, `test`); `<slug>` derives from the
@@ -125,6 +133,37 @@ This bar holds on all three tracks.
   and dark; the cards no longer overlap at the breakpoint"). It replaces a
   test, never verification.
 
+### Deferred minors
+
+Runs when the execution skill ran, the bindings name a reviewer, and their
+`Automated review blocks merge` row reads `yes`. A reviewer is named by an
+`Automated reviewer` row reading `claude` or `codex`, or by a `Manual review
+trigger` row, whose bot answers a comment. Under that policy the reviewer
+files each deferred minor on a
+changed line as an inline finding, and the pull request cannot merge until
+its thread is resolved. `pr-checks` works all of a review's findings in one
+feedback round, which costs another CI and review round. Fixing them before
+the PR opens saves that round.
+
+Read the **Deferred minors** list the execution skill ended its result with.
+A result without that list: collect every Minor its final review deferred
+from its final message or its ledger, and say once that the list was
+missing. `none`, or nothing deferred, ends the step. Commit any uncommitted
+work by step 9's convention, without pushing, so the branch's diff holds
+every change. Then re-grade each deferred minor against that diff,
+`git diff origin/<integration branch>...HEAD`:
+
+| The minor | Do |
+|---|---|
+| Points at a line the diff adds or changes, and its fix is one test plus a few lines of code, with no new dependency | Fix it now under `superpowers:test-driven-development`: the test goes red on the minor, then green |
+| Anything else | Keep it deferred, for step 10's Left undone |
+
+Any other case leaves every minor deferred: no reviewer named, or a
+blocks-merge row that reads `no` or `unknown`, or is absent. A human
+reviewer reads it in Left undone. The automated reviewer reads the diff, not
+the PR body, so it can still file such a minor; with findings advisory,
+`pr-checks` answers that thread with the Left undone line and no fix round.
+
 ### Findings
 
 Collect problems this issue never asked about, one line each: `path:line`
@@ -134,12 +173,47 @@ before then, and filing needs the human's approval per `issue-authoring`.
 A finding that blocks this issue: raise it now. Under `dev-flow`, tell the
 human; standalone, per [references/standalone.md](references/standalone.md).
 
-Done when every acceptance criterion has a passing test or a QA note.
+Done when every acceptance criterion has a passing test or a QA note, and
+every deferred minor is fixed or kept for Left undone.
 
 ## 7. Verify
 
+Verify the tree the pull request will carry, so verification runs once.
+First commit any uncommitted work by step 9's convention, without pushing,
+so the merge never meets uncommitted changes. When `git status` shows
+nothing to commit, skip the commit. Then merge the integration branch in:
+
+```bash
+git fetch origin
+git merge origin/<integration branch>
+```
+
+| Result | Do |
+|---|---|
+| `Already up to date` or a clean merge commit | Verify |
+| Conflict | Resolve all, commit the merge, verify |
+| Conflict you cannot resolve | `git merge --abort`, report the conflicting paths, stop and ask |
+
+Merge, never rebase, and never force-push.
+
 Run the bindings' verification commands and read the output. A failure
-goes to `superpowers:systematic-debugging`. **No PR opens on red.**
+goes to `superpowers:systematic-debugging`. **No PR opens on red**, with
+one exception.
+
+An **environment-caused red** is a red the host causes, not the change. The
+draft PR may open on one when all four hold:
+
+- every failing test sits in a file the branch does not touch;
+- the failure set changes between two full runs;
+- a rerun of each failure set on its own passes;
+- the run records the host's load (`uptime`, or the runner's equivalent)
+  or another environmental signal at the time of the failures.
+
+One failure in a touched file fails the bar, and the run stays on the
+debugging path. A red that meets the bar goes into **Verification** in
+step 10, and CI's run of the same suite decides: `pr-checks` reads a red
+there as a real failure. A CI run that skips that suite, by a path filter or
+an affected-files check, decides nothing, and the red stays unresolved.
 
 On the micro track, read [references/micro-track.md](references/micro-track.md)
 first: it states which commands the touched paths bind. In reduced mode, read
@@ -157,7 +231,8 @@ with `apptension-e2e-testing`; live proof reuses existing project tools.
 When UI files changed, affirm the craft checklist from
 [references/ui-craft.md](references/ui-craft.md) under **Experience**.
 
-Done when every command is green and its output read.
+Done when every command is green and its output read, or its only red
+meets the environment-caused bar above.
 
 ## 8. E2E tests
 
@@ -204,19 +279,24 @@ Done when the step is skipped, declined, or `e2e.md` reaches its end.
 
 ## 9. Commit and push
 
-Conventional Commits, one logical change per commit:
+Commit what step 8 added after step 7's commit, if anything. Conventional
+Commits, one logical change per commit:
 
 ```bash
 git commit -m "feat(scope): what changed"
 git push -u origin HEAD
 ```
 
+When `git status` shows nothing to commit, run the push alone.
+
 The subject is pure Conventional Commits on any tracker; the ticket reference
 lives in the PR body. Done when the branch is pushed.
 
 ## 10. Draft PR, then board to In review
 
-First, confirm the branch merges cleanly into the integration branch:
+First, confirm the branch still merges cleanly into the integration
+branch. Step 7 merged it, so this usually reads `Already up to date`. The
+other rows cover a base that moved after step 7:
 
 ```bash
 git fetch origin
@@ -227,7 +307,7 @@ git merge origin/<integration branch>
 |---|---|
 | `Already up to date` | Pass |
 | Clean merge commit | Rerun step 7 on the merged tree, push, go on |
-| Conflict | No draft PR while it stands. Resolve all, rerun step 7, commit the merge, push, go on |
+| Conflict | No draft PR while it stands. Resolve all, commit the merge, rerun step 7, push, go on |
 | Conflict you cannot resolve | `git merge --abort`, report the conflicting paths, stop and ask |
 
 Merge, never rebase, and never force-push.
@@ -261,9 +341,10 @@ carry every field below, whatever the structure's source:
 | Ticket reference | What the tracker skill's `Ticket reference for a pull request` returns |
 | Summary | What changed and why, ≤ 3 sentences |
 | Design decision | Design track, full mode, architectural: the design in ≤ 2 sentences plus the spec reference: its local path, and in a standalone run a link to the Plan handoff comment, which a reviewer can open. Full mode bounded, or reduced mode: the two sentences only. Direct track: why it met all four criteria. Micro track: the named surface, and whether promotion fired |
+| Product decisions | Every line of the plan's **Product decisions** list, as `question → answer`, one line each, so the scope owner sees what was decided at the design gate. "None" when the plan has none |
 | Experience | UI changes: states, imagery (or no-art), motion/a11y notes, 360×640 / theme checks. Otherwise "N/A — no user-facing UI" |
-| Verification | `command → result` lines, no prose, per `superpowers:verification-before-completion` where available |
-| Left undone | Deferred or out-of-scope work, every step 6 finding the human did not file, and a `Filed:` line per approved one (`#N` under GitHub, the full ticket URL under Jira), or "Nothing" |
+| Verification | `command → result` lines, no prose, per `superpowers:verification-before-completion` where available. An environment-caused red from step 7 adds the failure count of each full run, each failure set's rerun result, and the environmental signal |
+| Left undone | Deferred or out-of-scope work, every deferred minor step 6 kept, every step 6 finding the human did not file, and a `Filed:` line per approved one (`#N` under GitHub, the full ticket URL under Jira), or "Nothing" |
 
 The title stays pure Conventional Commits, with no ticket key. Write the
 prose by `issue-authoring`'s Style rules (active voice, one name per thing,

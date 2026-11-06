@@ -1,6 +1,6 @@
 ---
 name: manage-jira-ticket
-description: Jira ticket handling, called by plan-issue, implement-issue, dev-flow, setup and issue-authoring. Reads, comments on, transitions and assigns a Jira ticket, checks every write against the recorded site, returns the reference its pull request carries, and finds or configures the Jira server entry.
+description: Jira ticket handling, called by plan-issue, implement-issue, dev-flow, setup, issue-authoring and refine-scope. Reads, edits, comments on, transitions, assigns and unassigns a Jira ticket, checks every write against the recorded site, returns the reference its pull request carries, and finds or configures the Jira server entry.
 ---
 
 # Manage a Jira ticket
@@ -15,7 +15,8 @@ Two rows drive this skill:
   three. These are the recorded keys, and the first is the default
   project.
 - `Tracker statuses`: the Jira status recorded for each stage
-  (`In progress`, `In review`, `Ready`), or `none`. One unprefixed set
+  (`In progress`, `In review`, and the optional `Ready` and `Backlog`), or
+  `none`. One unprefixed set
   serves every recorded key. Projects whose workflows differ get one set
   each, led by the key and separated by `;`:
 
@@ -39,11 +40,13 @@ reference ends on its own completion criterion.
 
 | Operation | Called when | Read |
 |---|---|---|
-| Read the ticket | `run-preflight` reads a ticket at its step 3 | [references/read-the-ticket.md](references/read-the-ticket.md) |
-| Find the plan handoff | A caller needs the ticket's Plan handoff: `plan-issue` under `dev-flow`, or a standalone `implement-issue` at step 2 | [references/find-the-plan-handoff.md](references/find-the-plan-handoff.md) |
-| Post a comment | A standalone `plan-issue` posts its Plan handoff | [references/post-a-comment.md](references/post-a-comment.md) |
-| Move the ticket | A caller moves the ticket to `In progress`, `Ready` or `In review` | [references/move-the-ticket.md](references/move-the-ticket.md) |
+| Read the ticket | `run-preflight` reads a ticket at its step 3, or `refine-scope` reads one | [references/read-the-ticket.md](references/read-the-ticket.md) |
+| Find the plan handoff | A caller needs the ticket's Plan handoff: `plan-issue` under `dev-flow`, a standalone `implement-issue` at step 2, or `refine-scope` settling the ticket's state | [references/find-the-plan-handoff.md](references/find-the-plan-handoff.md) |
+| Post a comment | A standalone `plan-issue` posts its Plan handoff, or `refine-scope` posts a Scope refined comment, a proposed change or a question | [references/post-a-comment.md](references/post-a-comment.md) |
+| Edit the body | `refine-scope` writes the scope owner's approved body | [references/edit-the-body.md](references/edit-the-body.md) |
+| Move the ticket | A caller moves the ticket to `In progress`, `Ready`, `In review` or `Backlog` | [references/move-the-ticket.md](references/move-the-ticket.md) |
 | Assign to me | A caller starts work on the ticket (step 4) | [references/assign-to-me.md](references/assign-to-me.md) |
+| Unassign me | `refine-scope` sends a product question back under `dev-flow`, after step 4 assigned the dev | [references/unassign-me.md](references/unassign-me.md) |
 | Ticket reference for a pull request | `implement-issue` writes the PR body at step 10 | [references/ticket-reference.md](references/ticket-reference.md) |
 | Find the server | A caller picks the Jira tool entry to call, proves the credential, or hits a Jira failure: every operation above, `issue-authoring`, and `setup`'s credential check | [references/server.md](references/server.md) |
 | Configure the server | `setup` step 4 composes the repo's `.mcp.json` and approval key, or a human configures the entry in their own harness | [references/configure-server.md](references/configure-server.md) |

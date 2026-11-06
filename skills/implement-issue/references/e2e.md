@@ -26,7 +26,7 @@ unpushed work. It fixes bad specs itself and hands back every other case:
 | Case handed back | Do |
 |---|---|
 | Infrastructure status or a pre-fix run stop | Report it and stop for the human |
-| A bug in this diff | `superpowers:systematic-debugging`, then back to step 6, as step 7 does on red. Once the fix lands, ask `triage-e2e-run` to re-run the existing spec, with no new question |
+| A bug in this diff | `superpowers:systematic-debugging`, then back to step 6, as step 7 does on red. Once the fix lands, rerun step 7 on it, so the pull request carries a verified tree, then ask `triage-e2e-run` to re-run the existing spec, with no new question |
 | A pre-existing bug | Draft a follow-up issue and put it before the human per `issue-authoring`'s gate. Give its number to `triage-e2e-run`, which marks the case `.skip` |
 | Session expired | Report the hint to the human verbatim, naming the case |
 | A bad spec that used both fix attempts | Hand it to the human |

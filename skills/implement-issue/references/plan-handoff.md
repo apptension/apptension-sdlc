@@ -12,4 +12,8 @@ track. By its track body:
 | Short design (bounded) or plan (reduced mode) | Work from its approved text |
 | Direct-track reason or micro-track named surface | Work from the ticket and that line |
 
+The plan's **Product decisions** list travels in the track body. Step 10's
+`Product decisions` row reads it from there. A handoff that holds no list
+reads as none.
+
 Done when every file the table names is written, before step 6 starts.

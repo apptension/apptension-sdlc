@@ -1,6 +1,8 @@
 # Find the plan handoff
 
-Read when a caller needs the ticket's Plan handoff: `plan-issue` under `dev-flow`, or a standalone `implement-issue` at step 2.
+Read when a caller needs the ticket's Plan handoff: `plan-issue` under
+`dev-flow`, a standalone `implement-issue` at step 2, or `refine-scope`
+settling the ticket's state.
 
 Work from the comments [Read the ticket](read-the-ticket.md) fetched.
 
@@ -14,8 +16,8 @@ Work from the comments [Read the ticket](read-the-ticket.md) fetched.
    Drop that line and the part's last `</details>` line. Every other line
    stays, including any `<details>` inside the spec itself. A part without
    that line is already plain and stays as it is.
-4. Hand back the unwrapped handoff text, its comment URL, and the issue's
-   `state`.
+4. Hand back the unwrapped handoff text, its comment URL, its creation time,
+   and the issue's `state`. For a split handoff, return part 1's URL and creation time.
 
 No such comment: say so to the caller. Done when the handoff, or the absence
 of one, is with the caller.

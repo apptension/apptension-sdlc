@@ -91,7 +91,7 @@ tracker in `CLAUDE.md`, and adds the files that put them to work.
 
 ## What changed
 
-- `CLAUDE.md`: a `### Dev flow bindings` table, 10 rows.
+- `CLAUDE.md`: a `### Dev flow bindings` table.
 - `.github/workflows/automated-code-review.yml` and 8 supporting files
   under `.github/`: an automated code review on every pull request.
 - `.github/ISSUE_TEMPLATE/task.yml`: a task form that asks for acceptance

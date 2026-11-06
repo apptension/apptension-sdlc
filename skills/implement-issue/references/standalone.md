@@ -17,7 +17,8 @@ with what stopped it and what the human does next.
 - Step 6: a finding that blocks this issue. Stop and report it.
 - Step 6: a micro change leaving its named surface, per
   [the promotion stop](#the-promotion-stop).
-- Step 7: red verification after debugging.
+- Step 7: a merge conflict you cannot resolve, or red verification after
+  debugging.
 - Step 10: a merge conflict you cannot resolve.
 
 ## Asking nobody, step by step

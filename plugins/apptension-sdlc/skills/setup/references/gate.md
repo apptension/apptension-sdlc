@@ -8,10 +8,14 @@ look at the file named, and a wrong name defeats that.
 
 ## Rows the gate asks about
 
-Ask each of `Board`, `Stack`, `Branching model` and `Task orchestrator`
-that step 1 left `unknown`, one line each, before the approve prompt. Every
-other `unknown` row goes to the `Could not determine` line. Ask `Board` also when a carried row names a project and no view:
-skip the project question and resolve the view. Under Jira, add the Jira
+Ask each of `Board`, `Stack`, `Branching model`, `CI provider` and `Task
+orchestrator` that step 1 left `unknown`, one line each, before the approve prompt. Every
+other `unknown` row goes to the `Could not determine` line. Ask `Manual
+review trigger` when `Automated reviewer` is `unknown` and no row carried
+over. Ask `Board` also when a carried row names a project and no view:
+skip the project question and resolve the view. Ask
+`Automated review blocks merge` when step 1 left it `unknown`, or when an
+existing row differs from what step 1 read. Under Jira, add the Jira
 questions in [jira.md](jira.md#gate-questions).
 
 ```
@@ -34,17 +38,51 @@ and every pull request it opens is based on it, so left unknown the flow
 has no start point and stops instead of picking one. Name the model and the
 branch feature work starts from and lands on ("GitHub flow, off main" is a
 complete answer), or press enter to leave it unknown.
+Automated review blocks merge: setup could not read whether an open
+review thread stops a pull request from merging into <branch>, or the row
+says <row value> and the branch rules say <read value>. With yes and an
+automated or comment-triggered reviewer, an implementation fixes small
+deferred minors on its changed lines before the pull request opens, so the
+reviewer has none of those to file. Larger minors stay in Left undone
+either way. With no, or with human review only, every minor stays in Left
+undone. (yes / no, enter leaves it unknown)
+CI provider: setup found no CI configuration it knows. If CI runs here
+through another provider, name it. If no CI runs on pull requests at all,
+answer `none`: the PR-checks loop then counts a pull request with no checks
+as green. Press enter to leave it unknown.
 Task orchestrator: do you want to hand issues off to run unattended? A dispatched
 issue is taken to a draft PR without holding your session open, on your own
 subscription, on this machine or a server you own. `cezar` is the orchestrator
 this SDLC supports; `none` leaves every issue worked in a live session, as now.
 (cezar / none, enter accepts none)
+Manual review trigger: no automated review workflow runs here. If a reviewer
+reviews a pull request when someone posts a comment, such as `@codex review`,
+name that comment and the account its reviews come from. The PR-checks loop
+then hands a green pull request to you and asks before it posts the comment
+for another round. Press enter if no reviewer works that way.
 ```
 
 An answer replaces the row's value in the table about to print. No answer
-leaves it `unknown`, reported on `Could not determine`. No question stops
-setup, and none is asked for a row step 1 resolved. The `Branching model`
-question warns about a stop in `implement-issue` step 3, a later process.
+leaves it `unknown`, reported on `Could not determine`. `Manual review
+trigger` is the exception: a named comment writes the row, and no answer
+leaves the row out. No question stops setup, and none is asked for a row
+step 1 resolved. The `Branching model` question warns about a stop in
+`implement-issue` step 3, a later process.
+
+When step 1 replaced a carried `CI provider` of `none` because it found
+CI configuration, print `CI provider: was none, now <provider>. A pull request
+with no checks is reported again rather than read as green.` before the
+approve prompt.
+
+When step 1 dropped a carried `Manual review trigger` row because it
+detected a `claude` or `codex` reviewer, print this line before the approve
+prompt, with the row's old value:
+
+```
+Manual review trigger: dropped (was <old value>). An automated reviewer now
+reviews every push, so the PR-checks loop no longer waits for you to start a
+round. Re-add the row by hand if that reviewer still needs a comment.
+```
 
 **Task orchestrator is a closed choice.** The other rows ask for facts
 with unbounded answers. This one asks a preference with a known answer
@@ -54,8 +92,9 @@ configure it yet.
 
 **`none` is an answer.** Answering `none` writes `none`. It dispatches
 nothing, like `unknown`, but `unknown` brings the question back on every
-re-run and `none` records a settled decision. Only this row has the
-fourth state.
+re-run and `none` records a settled decision. `CI provider` has the same
+fourth state: `none` is a human's confirmation that no CI runs, which
+`unknown` never is. These two rows alone have it.
 
 ### The E2E question
 

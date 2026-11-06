@@ -113,13 +113,13 @@ For each picked number, in order, except a printed SDLC draft, which
 `references/sdlc-filing.md` governs whole:
 
 1. Search the destination for an open issue on the same friction. GitHub:
-   `gh issue list --repo <owner>/<repo> --state open --search "<keywords>"`.
-   A project finding under a Jira tracker: `jira_search` with
-   `project in (<every recorded key>) AND statusCategory != Done AND
+   `manage-github-issue`'s `Search open issues` on `<owner>/<repo>` with
+   the keywords. A project finding under a Jira tracker: `jira_search`
+   with `project in (<every recorded key>) AND statusCategory != Done AND
    text ~ "<keywords>"`. A match: show it and offer a comment on it in
    place of a new issue. The comment takes a yes of its own, and goes to
-   the destination by name: GitHub,
-   `gh issue comment <N> --repo <owner>/<repo> --body-file <path>`; Jira,
+   the destination by name: GitHub, `manage-github-issue`'s `Post a
+   comment`, as a note on a duplicate issue in `<owner>/<repo>`; Jira,
    `manage-jira-ticket`'s `Post a comment`. A search that fails leaves
    duplicates unknown: say so with the error, and draft only on the
    human's word for that finding.
@@ -127,6 +127,28 @@ For each picked number, in order, except a printed SDLC draft, which
    human. Filing runs on that issue's yes, per `issue-authoring`.
 
 An empty answer files nothing.
+
+### The `friction-log` label
+
+Every GitHub issue this step files, and every printed SDLC draft, carries
+the `friction-log` label beside the area label `issue-authoring` picks,
+except when the destination refuses to create that label (below).
+`friction-log` marks provenance, not an area. Jira has no labels; skip
+this section there.
+
+Before the first GitHub filing in this run, invoke `manage-github-issue`'s
+`Ensure a label` on the destination, with name `friction-log`,
+description `Filed by a log-friction review` and color `C2E0C6`. Later
+filings in the same run to the same destination reuse its outcome.
+
+On a yes to file, pass `--label friction-log` beside `issue-authoring`'s
+area `--label` only when the outcome is `present`. On `unknown`, show the
+error and ask whether to file without the label, and file only on a yes.
+On `absent`, file
+without it and say so on that issue's `Filed:` line, as `Ensure a label`
+says. A printed SDLC draft still lists
+`friction-log` among its labels, per
+[references/sdlc-filing.md](references/sdlc-filing.md).
 
 Done when every picked finding is filed, commented on, printed or declined,
 and the human has a `Filed:` line with the URL for each one filed.

@@ -10,11 +10,13 @@ Read at step 1. Resolve every row from the repo's own configuration.
 | Issue tracker | See [Issue tracker](#issue-tracker) below |
 | Default branch | `git symbolic-ref refs/remotes/origin/HEAD` |
 | Branching model | The base branch of the last ~30 merged pull requests (`gh pr list --state merged --limit 30 --json baseRefName`), read as where feature work lands. A clear majority onto the default branch is GitHub flow. A clear majority onto another branch names that branch as the one feature work integrates through, whatever the repo calls the model. No merged pull requests, no clear majority, or a host this cannot query on leaves the row `unknown`. Read merge history only: a branch on the remote, such as `origin/develop`, says nothing about whether anything merges into it |
-| CI provider | `.github/workflows/`, `bitbucket-pipelines.yml`, `.gitlab-ci.yml` |
+| CI provider | `.github/workflows/`, `bitbucket-pipelines.yml`, `.gitlab-ci.yml`. None of them found leaves the row `unknown`, never `none`: a provider this list omits, such as CircleCI, looks the same. An existing row reading `none` is carried over only while none of them is found: a detected provider replaces `none`, and the gate names the change, since `pr-checks` reads `none` as "a head with no checks is green" |
 | Stack | The manifests, read for what the repo is: `package.json` (plus its lockfile, `engines`, and framework dependencies), `pyproject.toml` or `requirements.txt`, `go.mod`, `Cargo.toml`, `composer.json`, `Gemfile`, `pom.xml` or `build.gradle`, plus `Dockerfile` and any pinned-version file (`.nvmrc`, `.python-version`, `.tool-versions`). Record the language and its runtime version, the package manager, and the dominant framework, in the repo's own names. A polyglot repo names each part |
 | Verification commands | `package.json` scripts, `Makefile` targets, `pyproject.toml`, `composer.json`, plus the E2E command under [Verification and E2E](#verification-and-e2e) |
 | Verification skill | Optional repository-relative `SKILL.md` path from the project verification discovery in [audit.md](audit.md#project-verification-discovery). Preserve a valid explicit binding. An absent row keeps the command-only flow until a project skill is found or created |
 | Automated reviewer | The GitHub Actions repository variable `AUTOMATED_REVIEWER`, after a confirmed automated-review workflow. It is exactly `claude` or `codex`. An empty or unsupported value is a configuration failure, not an `unknown` binding. Also confirm no second independently triggered automated-review workflow is active: two active reviewers are the same misconfiguration |
+| Automated review blocks merge | Read from the integration branch's rules on the code host, with or without a reviewer; see [Automated review blocks merge](#automated-review-blocks-merge) |
+| Manual review trigger | Optional. An existing `### Dev flow bindings` row, carried over verbatim while `Automated reviewer` stays `unknown`. A detected `claude` or `codex` reviewer drops the row, and the gate names the drop: `pr-checks` reads the row as "no round arrives on its own", which an automatic reviewer makes false. Otherwise the row is absent, unless the gate's question names a comment. Configuration cannot show a reviewer that runs on request, such as a GitHub App answering a `@<bot> review` comment, so only a human records it |
 | Commit convention | The Conventional Commits prefix rate across the last ~50 subject lines |
 | Specs and plans | An existing `### Dev flow bindings` section's own value, and nothing else. With no such section, `unknown`. A `docs/superpowers/specs/` directory on disk says nothing about whether the repo ignores it, and a row naming a tracked path turns working notes into committed content. The paths and their ignore rule are a human's call |
 | Board | Human-supplied. Carry over an existing row that already names a board view. A carried-over row naming a project and no view is resolved at the gate like a fresh one. Otherwise `unknown` until a human names the GitHub Project, however many the `board` probe returned: the probe proves the owner has a project, and ties none of them to this repo. Under a Jira tracker the row is absent, and that is correct: Jira status transitions carry the card |
@@ -44,6 +46,35 @@ never overrides a value a human set.
 Whenever the effective tracker is Jira (proposed, ambiguous, or carried
 with a value missing), the gate asks the Jira questions in
 [jira.md](jira.md#gate-questions).
+
+## Automated review blocks merge
+
+The row records whether an open review thread stops a pull request from
+merging into the integration branch, the branch `Branching model` names. On
+GitHub, read both places a branch can require it:
+
+```bash
+gh api repos/<owner>/<repo>/branches/<branch>/protection \
+  --jq '.required_conversation_resolution.enabled'
+gh api repos/<owner>/<repo>/rules/branches/<branch> \
+  --jq '[.[] | select(.type == "pull_request")
+         | .parameters.required_review_thread_resolution] | any'
+```
+
+`<branch>` goes into both paths URL-encoded, so `release/1.x` is
+`release%2F1.x`. The branch-rules endpoint returns only rules a ruleset
+actively enforces; a ruleset in `evaluate` or `disabled` mode contributes
+none.
+
+| Result | Row |
+|---|---|
+| Either read prints `true` | `yes` |
+| Both reads succeed and neither prints `true`. A protection read that answers 404 `Branch not protected` counts as `false` | `no` |
+| A read fails any other way, such as a 404 `Not Found` for a token that cannot see the branch's protection, or the code host is not GitHub | `unknown`, asked at the gate |
+
+The read suggests a value, and the gate shows it with the drafted table.
+An existing row whose value differs from the read stays as it is, and the
+gate names both, so the human picks.
 
 ## Task orchestrator
 
@@ -103,8 +134,9 @@ A value detection cannot resolve is `unknown`, reported on the gate's
 `Could not determine` line. A guessed default branch or verification
 command is worse than none, because later processes act on it.
 
-Four rows go to the human at the gate when `unknown`: `Board`, `Stack`
-(no manifest recognisable), `Branching model`, and `Task orchestrator`.
+Five rows go to the human at the gate when `unknown`: `Board`, `Stack`
+(no manifest recognisable), `Branching model`, `Task orchestrator`, and
+`Automated review blocks merge`.
 See [gate.md](gate.md#rows-the-gate-asks-about).
 
 `Stack` is what every filed issue is written in terms of, and what a CI

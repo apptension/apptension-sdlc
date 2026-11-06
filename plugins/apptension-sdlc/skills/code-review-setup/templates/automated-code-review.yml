@@ -1,12 +1,15 @@
 name: Automated Code Review
 
+# The CI run (%%CI_WORKFLOW_FILE%%) calls this workflow once its jobs finish.
+# github.* is the caller's pull_request event, so github.event.pull_request is
+# the pull request that CI run belongs to.
 on:
-  pull_request_target:
-    types: [opened, synchronize, reopened]
-
-concurrency:
-  group: automated-code-review-pr-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  workflow_call:
+    secrets:
+      ANTHROPIC_API_KEY:
+        required: false
+      OPENAI_API_KEY:
+        required: false
 
 jobs:
   validate-provider:
@@ -21,6 +24,17 @@ jobs:
         run: |
           if [[ "$ACTOR" == *'[bot]' && "$ACTOR" != 'claude[bot]' ]]; then
             echo "Unsupported bot actor: $ACTOR. Only claude[bot] may trigger automated review." >&2
+            exit 1
+          fi
+
+      # A deleted fork has no head repo, so HEAD_REPO is empty and the gate
+      # fails closed.
+      - name: Reject fork pull requests
+        env:
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          if [ "$HEAD_REPO" != "$GITHUB_REPOSITORY" ]; then
+            echo "::error::Fork pull requests get no automated review: a fork's CI run has no secrets. A maintainer reviews this one by hand."
             exit 1
           fi
 
@@ -42,12 +56,32 @@ jobs:
       can_review: ${{ steps.review-round.outputs.can_review }}
       codex_timeout: ${{ steps.review-round.outputs.codex_timeout }}
       codex_job_timeout: ${{ steps.review-round.outputs.codex_job_timeout }}
+      stale: ${{ steps.head.outputs.stale }}
     steps:
-      # GitHub starts no pull_request workflow on a conflicted pull request and
-      # builds it no merge ref, so its review would wait on CI that never runs.
+      # The CI run can outlast a newer push. The head the event carries is then
+      # an old head, and the newer push's own run reviews the new one. A failed
+      # read fails the step, so it never passes as current.
+      - name: Stop on a superseded head
+        id: head
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          live_sha="$(gh api "/repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq .head.sha)"
+          if [ "$live_sha" = "$HEAD_SHA" ]; then
+            echo 'stale=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'stale=true' >> "$GITHUB_OUTPUT"
+          fi
+
+      # GitHub builds a conflicted pull request no merge ref and starts no
+      # pull_request workflow on it, so a conflict that lands while the CI run
+      # is under way stops the review here, with the conflict named.
       # mergeable reads null while GitHub computes it after a push, and gh --jq
       # prints null as an empty line, hence tostring.
       - name: Stop on merge conflicts
+        if: steps.head.outputs.stale != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -75,6 +109,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          STALE: ${{ steps.head.outputs.stale }}
           MAX_ROUNDS: ${{ vars.AUTOMATED_REVIEW_ROUNDS || 3 }}
           CODEX_TIMEOUT: ${{ vars.CODEX_REVIEW_TIMEOUT_MINUTES || 12 }}
         run: |
@@ -90,6 +125,10 @@ jobs:
           fi
           echo "codex_timeout=$CODEX_TIMEOUT" >> "$GITHUB_OUTPUT"
           echo "codex_job_timeout=$((CODEX_TIMEOUT + 8))" >> "$GITHUB_OUTPUT"
+          if [ "$STALE" = 'true' ]; then
+            echo 'can_review=false' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           review_count="$(gh api --paginate "/repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/reviews" --jq '.[] | select(.user.login == "github-actions[bot]") | select(.submitted_at != null) | .id' | wc -l)"
           same_head_count="$(gh api --paginate "/repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/reviews" --jq ".[] | select(.user.login == \"github-actions[bot]\") | select(.submitted_at != null) | select(.commit_id == \"$HEAD_SHA\") | .id" | wc -l)"
           if [ "$same_head_count" -gt 0 ]; then
@@ -109,6 +148,8 @@ jobs:
       contents: read
       pull-requests: read
       issues: read
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
 
     steps:
       - name: Checkout pull request merge result
@@ -128,9 +169,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-          # Anyone may comment on a pull_request_target run. Only the author's
-          # comments reach the reviewer, and jq reads the login from the
-          # environment rather than from an interpolated filter string.
+          # Anyone may comment on a pull request. Only the author's comments
+          # reach the reviewer, and jq reads the login from the environment
+          # rather than from an interpolated filter string.
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
           # Untrusted text. It travels through the environment and is only ever
           # matched against a fixed marker, never evaluated as script.
@@ -168,9 +209,9 @@ jobs:
           }
           fetch_author_comments
           # The author posts the comment seconds after opening the pull request,
-          # which is the same moment this job starts. The body carries the marker
-          # only when that comment is coming, so a hand-opened pull request waits
-          # for nothing.
+          # and this job starts once CI finishes, so the comment is usually
+          # there already. The body carries the marker only when that comment is
+          # coming, so a hand-opened pull request waits for nothing.
           case "$PR_BODY" in
             *'<!-- agent-context -->'*)
               deadline=$(( $(date +%s) + 300 ))
@@ -190,9 +231,9 @@ jobs:
         uses: anthropics/claude-code-action@v1
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
-          # Anthropic's OIDC app-token exchange rejects tokens minted under
-          # pull_request_target, so authenticate read-only GitHub calls with
-          # the workflow token. A separate trusted job posts review findings.
+          # This job holds no id-token permission for an OIDC app-token
+          # exchange, so read-only GitHub calls authenticate with the workflow
+          # token. A separate trusted job posts review findings.
           github_token: ${{ secrets.GITHUB_TOKEN }}
           allowed_bots: 'claude[bot]'
           plugin_marketplaces: 'https://github.com/anthropics/claude-code.git'
@@ -294,39 +335,15 @@ jobs:
             fs.writeFileSync('review-output/review-findings.json', process.env.REVIEW_OUTPUT, 'utf8');
 
       - name: Upload Claude review output
+        id: upload
         uses: actions/upload-artifact@v4
         with:
           name: review-output
           path: review-output/review-findings.json
           if-no-files-found: error
 
-  wait-for-ci:
-    needs: [validate-provider, review-round]
-    if: needs.validate-provider.outputs.provider == 'codex' && needs.review-round.outputs.can_review == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    permissions:
-      actions: read
-      contents: read
-    steps:
-      - name: Checkout trusted wait script
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-
-      - name: Wait for %%CI_WORKFLOW_FILE%% on this head SHA
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          node .github/scripts/%%FETCH_SCRIPT%%.%%EXT%% \
-            --repo "$GITHUB_REPOSITORY" \
-            --head-sha "$HEAD_SHA" \
-            --wait
-
   codex-review:
-    needs: [validate-provider, review-round, wait-for-ci]
+    needs: [validate-provider, review-round]
     if: needs.validate-provider.outputs.provider == 'codex' && needs.review-round.outputs.can_review == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: ${{ fromJSON(needs.review-round.outputs.codex_job_timeout) }}
@@ -336,12 +353,29 @@ jobs:
       pull-requests: read
       # Conversation comments are issue comments, even on a pull request.
       issues: read
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
 
     steps:
+      - name: Require the review workflow's own commit
+        env:
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+        run: |
+          if [[ ! "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::job.workflow_sha is '$WORKFLOW_SHA', not a commit SHA, so the trusted files cannot be pinned."
+            exit 1
+          fi
+          if [ "$WORKFLOW_REPOSITORY" != "$GITHUB_REPOSITORY" ]; then
+            echo "::error::The review workflow comes from '$WORKFLOW_REPOSITORY', not $GITHUB_REPOSITORY, so its files are not trusted here."
+            exit 1
+          fi
+
       - name: Checkout trusted review instructions
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
           path: trusted-review
           persist-credentials: false
 
@@ -357,9 +391,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-          # Anyone may comment on a pull_request_target run. Only the author's
-          # comments reach the reviewer, and jq reads the login from the
-          # environment rather than from an interpolated filter string.
+          # Anyone may comment on a pull request. Only the author's comments
+          # reach the reviewer, and jq reads the login from the environment
+          # rather than from an interpolated filter string.
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
           # Untrusted text. It travels through the environment and is only ever
           # matched against a fixed marker, never evaluated as script.
@@ -397,9 +431,9 @@ jobs:
           }
           fetch_author_comments
           # The author posts the comment seconds after opening the pull request,
-          # which is the same moment this job starts. The body carries the marker
-          # only when that comment is coming, so a hand-opened pull request waits
-          # for nothing.
+          # and this job starts once CI finishes, so the comment is usually
+          # there already. The body carries the marker only when that comment is
+          # coming, so a hand-opened pull request waits for nothing.
           case "$PR_BODY" in
             *'<!-- agent-context -->'*)
               deadline=$(( $(date +%s) + 300 ))
@@ -417,11 +451,12 @@ jobs:
       - name: Fetch %%CI_WORKFLOW_FILE%% workflow results
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
         run: |
           node trusted-review/.github/scripts/%%FETCH_SCRIPT%%.%%EXT%% \
             --repo "$GITHUB_REPOSITORY" \
-            --head-sha "$HEAD_SHA" \
+            --run-id "$RUN_ID" --attempt "$RUN_ATTEMPT" \
             --out pull-request/.review-context/%%CI_RESULTS_FILE%%
 
       - name: Run Codex review
@@ -470,6 +505,7 @@ jobs:
           fi
 
       - name: Upload Codex review output
+        id: upload
         uses: actions/upload-artifact@v4
         with:
           name: review-output
@@ -487,19 +523,46 @@ jobs:
       issues: read
 
     steps:
+      - name: Require the review workflow's own commit
+        if: needs.review-round.outputs.can_review == 'true'
+        env:
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+        run: |
+          if [[ ! "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::job.workflow_sha is '$WORKFLOW_SHA', not a commit SHA, so the trusted files cannot be pinned."
+            exit 1
+          fi
+          if [ "$WORKFLOW_REPOSITORY" != "$GITHUB_REPOSITORY" ]; then
+            echo "::error::The review workflow comes from '$WORKFLOW_REPOSITORY', not $GITHUB_REPOSITORY, so its files are not trusted here."
+            exit 1
+          fi
+
       - name: Checkout trusted validator
         if: needs.review-round.outputs.can_review == 'true'
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
           persist-credentials: false
+
+      - name: Require the provider's review artifact ID
+        if: needs.review-round.outputs.can_review == 'true'
+        env:
+          ARTIFACT_ID: ${{ needs.validate-provider.outputs.provider == 'claude' && needs.claude-review.outputs.artifact_id || needs.codex-review.outputs.artifact_id }}
+        run: |
+          if [[ ! "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::The provider's review artifact ID is '$ARTIFACT_ID', not a number, so there is no review output to download."
+            exit 1
+          fi
 
       - name: Download review output
         if: needs.review-round.outputs.can_review == 'true'
         uses: actions/download-artifact@v4
         with:
-          name: review-output
+          artifact-ids: ${{ needs.validate-provider.outputs.provider == 'claude' && needs.claude-review.outputs.artifact_id || needs.codex-review.outputs.artifact_id }}
           path: review-output
+          merge-multiple: true
 
       - name: Validate and post review findings
         if: needs.review-round.outputs.can_review == 'true'
@@ -566,10 +629,10 @@ jobs:
               });
             }
 
-  review-complete:
+  review-verdict:
     needs: [validate-provider, review-round, claude-review, codex-review, post-review]
     if: ${{ always() }}
-    name: Automated Code Review
+    name: Review verdict
     runs-on: ubuntu-latest
     permissions: {}
     steps:
@@ -577,6 +640,7 @@ jobs:
         env:
           VALIDATE_RESULT: ${{ needs.validate-provider.result }}
           REVIEW_ROUND_RESULT: ${{ needs.review-round.result }}
+          STALE: ${{ needs.review-round.outputs.stale }}
           CAN_REVIEW: ${{ needs.review-round.outputs.can_review }}
           PROVIDER: ${{ needs.validate-provider.outputs.provider }}
           CLAUDE_RESULT: ${{ needs.claude-review.result }}
@@ -585,6 +649,10 @@ jobs:
         run: |
           [ "$VALIDATE_RESULT" = 'success' ] || exit 1
           [ "$REVIEW_ROUND_RESULT" = 'success' ] || exit 1
+          if [ "$STALE" = 'true' ]; then
+            echo "::notice::A newer push superseded this head before its review started. The newer head's run reviews it."
+            exit 1
+          fi
           [ "$CAN_REVIEW" = 'false' ] && exit 0
           case "$PROVIDER" in
             claude)

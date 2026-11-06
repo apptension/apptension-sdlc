@@ -37,14 +37,21 @@ The run produces:
 - an offer to land the files on a pushed branch, with a draft pull request
   on GitHub.
 
-Nothing is written and nothing is filed before the human has seen what
-setup proposes and approved it. Every file stays uncommitted until the
+Before any of that, setup offers the agent-readiness audit, which files
+issues through its own gate: see [Offer the agent-readiness
+audit](#offer-the-agent-readiness-audit).
+
+Nothing setup writes or files lands before the human has seen what setup
+proposes and approved it. Every file stays uncommitted until the
 run's last question, [Land the run](#land-the-run).
 
 ```mermaid
 flowchart TD
     A[Human invokes setup] --> A0[Establish who is adopting: whole team, or operator alone]
-    A0 --> B[Detect the repo]
+    A0 --> R{Run the agent-readiness audit?}
+    R -- yes --> RA[audit-agent-readiness]
+    RA --> B
+    R -- no --> B[Detect the repo]
     B --> C[Audit against the checklist]
     C --> D{Repo too divergent?}
     D -- yes --> E[superpowers:brainstorming, stop]
@@ -109,6 +116,40 @@ On `solo`, an entry carrying `guest_filable: false` is held back and
 reported under `Reported, not filed`. Everything else runs the same.
 
 Done when the answer is `team` or `solo`.
+
+## Offer the agent-readiness audit
+
+Ask on every run, right after step 0 and before step 1 reads anything:
+
+```
+Audit whether agents can work in this repo safely, before the setup audit?
+
+  It looks for what makes agents fail here: mistakes they keep repeating,
+  a fresh checkout that needs setup by hand, two checkouts that collide on
+  a port or a database, and instructions that work around a bug instead
+  of fixing it. It works in a throwaway copy of the repo, asks before any
+  command that could touch shared state such as a database, and files
+  nothing until you pick items from its report. When the repo has a test
+  suite, the audit runs it three times, once alone and twice side by
+  side, so it takes at least that long.
+
+(yes / no, enter accepts no)
+```
+
+On `yes`, invoke `audit-agent-readiness`, saying it runs under `setup`. When
+it ends, continue at step 1. On `no`, continue at step 1. With
+`audit-agent-readiness` missing from the session, skip the question and say
+in one line that the audit needs the full `apptension-sdlc` plugin.
+
+The audit writes no repo file and adds nothing to [the run's file
+list](#the-runs-file-list). Its issues, and the `agent-readiness` label it
+creates on GitHub, are the run's only tracker writes before setup's gate:
+each issue is filed on the operator's own yes to that issue, on `team` and
+`solo` alike. They are reported in the audit's own `Filed:` lines, so step
+6's groups stay as they are. Either answer leaves every later step of setup
+unchanged.
+
+Done when the answer is `no`, or the audit has ended.
 
 ## 1. Detect
 
@@ -248,14 +289,15 @@ path an item writes to [the run's file list](#the-runs-file-list).
    in the third case stays untouched, and the summary's `Written` group
    says so. This runs on `team` and `solo`: it commits nobody to a paid
    credential and grants no write scope.
-3. Only under GitHub Issues, create the dedup label, once:
-
-   ```bash
-   gh label create repo-setup --description "Repository setup gap" || true
-   ```
-
+3. Only under GitHub Issues, ensure the dedup label, once: invoke
+   `manage-github-issue`'s `Ensure a label` on this repo, with name
+   `repo-setup` and description `Repository setup gap`.
 4. Only under GitHub Issues, run `gh issue create` for each approved row,
-   in table order.
+   in table order. When item 3's outcome is `absent` or `unknown`, file
+   none of them: the lookup for the `project-verification-skill` issue
+   filters on `repo-setup`, so an unlabeled issue would be filed again on
+   the next run. Report each row under `Reported, not filed`, with the
+   label's error.
 5. Run each queued installer in the order asked: `code-review-setup`, then
    `install-task-template`, then Configure in
    [references/release-age.md](references/release-age.md#configure).
@@ -293,7 +335,7 @@ bindings row, each in exactly one group:
 | Present | Entries the audit found, plus candidates the human confirmed |
 | Written | The bindings rows written, and to which file, plus the `.mcp.json` server entry, the site it points at, and the `.claude/settings.json` approval key where a Jira tracker released them. Then every path in [the run's file list](#the-runs-file-list), one per line, each machine-local path marked as staying on this machine |
 | Filed | Issues created, with their numbers |
-| Reported, not filed | Gaps that produced no issue: `optional:` entries found missing, entries `solo` held back, and rows the human dropped or declined |
+| Reported, not filed | Gaps that produced no issue: `optional:` entries found missing, entries `solo` held back, rows the human dropped or declined, and approved rows a missing `repo-setup` label kept from filing |
 | `unknown` | Entries whose probe did not run, and why, and separately the bindings rows step 1 could not resolve |
 | Skipped as duplicate | Ids already open under `repo-setup`, with numbers |
 | Candidates | Each one, and how the human resolved it |
@@ -429,7 +471,7 @@ rows, so whatever the SDLC added since the last run surfaces as a gap:
 | The SDLC added a checklist entry the repo lacks | Files one issue for it, or offers its installer (step 5) |
 | An earlier run filed the gap | Skips it: dedup keys on the `repo-setup` marker (step 5) |
 | The orchestrator configuration drifted from the bindings | Reconfigures it and reports which values moved ([orchestrator.md](references/orchestrator.md)) |
-| One of the gate's four rows is still `unknown` | Asks it again at the gate |
+| One of the gate's five rows is still `unknown` | Asks it again at the gate |
 | No suite bound in `### E2E bindings` | Asks the E2E question again, defaulting to no after a `not adopted` |
 
 The landing offer then covers exactly what the re-run wrote. A re-run after

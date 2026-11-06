@@ -1,6 +1,8 @@
 # Post a comment
 
-Read when a standalone `plan-issue` posts its Plan handoff.
+Read when a standalone `plan-issue` posts its Plan handoff, or
+`refine-scope` posts a Scope refined comment, a proposed change or a
+question.
 
     jira_comment(issueKey: "<key>", body: "<markdown>")
 

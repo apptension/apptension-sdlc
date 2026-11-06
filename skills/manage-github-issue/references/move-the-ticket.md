@@ -1,15 +1,19 @@
 # Move the ticket
 
-Read when a caller moves the ticket to `In progress`, `Ready` or `In review`.
+Read when a caller moves the ticket to `In progress`, `Ready`, `In review`
+or `Backlog`.
 
-The stage is `In progress`, `In review` or `Ready`. The `Board` row decides
-the move, under a Jira `Issue tracker` binding too.
+The stage is `In progress`, `In review`, `Ready` or `Backlog`. The `Board`
+row decides the move, under a Jira `Issue tracker` binding too.
 
 | `Board` row | What to do |
 |---|---|
 | Absent, or names no board | Skip the move silently |
 | `unknown` | Skip the move, say the line below, and continue |
 | Names a board | [Resolve the board](#resolve-the-board), then [move the card](#move-the-card). For `In progress`, then [set the iteration](#set-the-iteration) |
+
+`Backlog` is where a ticket waits for an answer a human must give before
+anyone works it. A card moved there keeps its iteration.
 
 > `Board` is `unknown` in the bindings, so no card is being moved. Name the
 > board in that row, or rerun `setup`, to get board sync.

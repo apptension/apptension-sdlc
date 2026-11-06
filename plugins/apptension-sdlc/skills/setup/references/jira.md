@@ -59,7 +59,9 @@ and the one it puts work up for review into. "In Progress and Code
 Review" is a complete answer. If review lives in the pull request and
 there is no review status, say none for the second one. Optionally, name
 the status a planned ticket waits in before anyone implements it, such
-as Selected for Development. Press enter to leave the row unknown.
+as Selected for Development, and the status a ticket waits in while a
+product question is open, such as Backlog. Press enter to leave the row
+unknown.
 ```
 
 Under more than one key, the `Tracker statuses` question adds one

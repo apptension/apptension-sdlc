@@ -16,7 +16,7 @@ Present: the processes need these, and this repo already has them
   CI running this repo's build, lint and test commands on every pull
   request (ci.yml, which you confirmed above)
 
-Written: the "### Dev flow bindings" table in CLAUDE.md, 10 rows: this
+Written: the "### Dev flow bindings" table in CLAUDE.md: this
   repo's own values, in one place, so every process reads the same ones
   instead of guessing. One row is still unknown, below.
   Files, all uncommitted:

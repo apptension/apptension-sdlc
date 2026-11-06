@@ -40,9 +40,14 @@ command whose inputs cannot have changed may report skipped, never passed.
 
 ## Automated review
 
-One provider-selected workflow reviews every pull request, drafts
-included, and posts at most one review per head SHA through a trusted
-publisher. What the monitor needs to know about it:
+In a repo whose bindings name an `Automated reviewer`, one
+provider-selected workflow reviews every pull request, drafts included,
+and posts at most one review per head SHA through a trusted publisher. A
+repo with `Automated reviewer` `unknown` has no such workflow, no rounds
+and no `Automated Code Review` check: the CI watch reads its other checks,
+the review watch answers every reviewer's threads as usual, and the
+handoff's signals cover a reviewer started by a `Manual review trigger`.
+What the monitor needs to know about the workflow:
 
 - The cap is 3 completed `github-actions[bot]` reviews per PR unless
   the operator raised it via the `AUTOMATED_REVIEW_ROUNDS` repository
@@ -50,7 +55,7 @@ publisher. What the monitor needs to know about it:
   wait for one.
 - A review's outcome is `reviewed`, `skipped`, or `failed`. `skipped`
   and `failed` explain themselves in the review body; `failed` is a
-  problem with the review run, not with the PR. A run that fails
+  problem with the review run, not with the PR. A review that fails
   before it posts anything leaves only a red aggregate check; the CI
   watch below routes it.
 - Later rounds read earlier findings and their reply threads. Reasoned
@@ -64,12 +69,19 @@ publisher. What the monitor needs to know about it:
   on stays open, and the loop never resolves a thread itself — that
   verdict belongs to the reviewer or the human.
 - A repeat review of an unchanged head is suppressed. After a push,
-  expect a fresh round (cap permitting).
+  expect a fresh round (cap permitting) once that push's CI jobs
+  finish.
+- The review runs inside the PR's CI run. The CI workflow calls it once
+  the CI jobs in the call's `needs:` finish, whatever their outcome, and
+  the review's jobs show in that run as `Review / <job>`.
 - Branch protection watches one stable aggregate check,
-  `Automated Code Review`, whatever the provider.
-- A PR that edits the review workflow itself only exercises the new
-  wiring after merge; provider security guards prevent self-review of
-  that workflow.
+  `Automated Code Review`, whatever the provider. A job in the CI
+  workflow reports it once the review ends.
+- The CI workflow's call pins the review to the integration branch, so
+  a PR's review runs that branch's copy and the PR's own edits to the
+  review take effect after merge. A call that names `./` runs the PR's
+  own copy, which is how an install stands until `code-review-setup`
+  pins it.
 
 **The loop never branches on which provider is configured.** It reads the
 reviews a trusted publisher posts as `github-actions[bot]` and the one
@@ -124,7 +136,8 @@ same thing, and guessing would downgrade a session that has the full track.
 
 **State**, kept in-session only, never persisted to disk: last-seen
 mergeability; last-seen CI conclusion per check name; the inline review
-threads this session has already answered.
+threads this session has already answered; each section the human ruled
+on, with the answer.
 
 **Mechanism.** Whatever the agent's harness offers for "do something
 periodically without blocking the human" — a background loop that waits
@@ -174,22 +187,106 @@ gh pr view <N> --json mergeable,mergeStateStatus
 **CI watch.** Poll check status on this cadence.
 - All green → stays quiet, keeps watching (a later push restarts CI).
   Green requires check runs on the current head, every one passed. A
-  head with no check runs is how a conflicted pull request reads, so
-  report it.
+  head with no check runs at all is how a conflicted pull request
+  reads, so report it, unless the bindings record `CI provider` as
+  `none`: a human confirmed at `setup` that no CI runs, so a head with no
+  checks is green. `unknown` is no such confirmation, and a head with no
+  checks there is reported like any other.
+  While the head's CI run is going, `Automated Code Review` can be
+  absent or queued beside green CI checks. Read that as pending, never
+  green.
   Once no further review round can arrive, green stops meaning "wait"
   and the loop hands off instead — see
   [Running out of work is a handoff](#running-out-of-work-is-a-handoff).
+- A red check that also failed on the integration branch's latest commit
+  → an **inherited failure**. The pull request did not cause it and cannot
+  fix it, so the loop leaves it alone, counts CI green without it, and names
+  it at the handoff. A check's identity is its workflow file and its check
+  name together, since two workflows can each run a job named `verify`, and
+  two workflow files can carry the same display name. Run this once with
+  `<ref>` as the head commit, from `gh pr view <N> --json headRefOid`, and
+  once with `<ref>` as the integration branch:
+
+  ```bash
+  gh api graphql -F owner=<owner> -F repo=<repo> -F ref=<ref> -f query='
+  query($owner:String!,$repo:String!,$ref:String!){
+    repository(owner:$owner,name:$repo){ object(expression:$ref){ ... on Commit {
+      checkSuites(first:100){ pageInfo{ hasNextPage }
+        nodes{ workflowRun{ workflow{ resourcePath } }
+          checkRuns(first:100, filterBy:{checkType:ALL}){
+            pageInfo{ hasNextPage }
+            nodes{ name conclusion } } } } } } } }' \
+    --jq '.data.repository.object.checkSuites
+      | (if .pageInfo.hasNextPage
+           or any(.nodes[]; .checkRuns.pageInfo.hasNextPage)
+         then "TRUNCATED" else empty end),
+        (.nodes[] | (.workflowRun.workflow.resourcePath // "") as $w
+         | .checkRuns.nodes[]
+         | "\($w)\t\(.name)\t\(.conclusion)")'
+  ```
+
+  A `TRUNCATED` line means a connection held more than one page, so the
+  list is incomplete. Then no check is inherited on this poll: the red
+  checks keep blocking the handoff, and the loop tells the human the list
+  was cut off.
+
+  Each line is one check run: its workflow file, its name and its
+  conclusion. A red check is inherited when its workflow file and name
+  appear on both lists with `FAILURE`, `TIMED_OUT` or `STARTUP_FAILURE`.
+  These are never inherited, because the pair cannot vouch for the
+  failure's cause:
+
+  - an empty workflow: a GitHub App posted the check outside Actions, and
+    two Apps can post checks with the same name;
+  - a pair that appears more than once on either list: one workflow can
+    run several jobs under one display name, and a rerun adds a second run
+    of the same job. The query lists every run so both show;
+  - a workflow file the pull request changes, whose failure on the head
+    can come from that change. The path
+    `/<owner>/<repo>/actions/workflows/<file>` names
+    `.github/workflows/<file>`; compare it against
+    `gh api --paginate "repos/<owner>/<repo>/pulls/<N>/files" --jq '.[].filename'`,
+    which pages through the whole list.
+
+  A check that is missing there, still running there, or passed there is
+  the pull request's own failure, and the branches below handle it.
+- A red check whose every failure sits in files the branch does not touch
+  → read the integration branch's log for those files before reproducing
+  anything. The base may already hold the fix:
+
+  ```bash
+  git fetch origin
+  base=$(git merge-base HEAD origin/<integration-branch>)
+  git diff --name-only "$base" HEAD            # the files the branch touches
+  git log --oneline "$base"..origin/<integration-branch> -- <file>...
+  ```
+
+  A failure sits in a file when its failing test, or the file its error
+  points at, is that file. Any commit printed means the base changed one
+  of those files after the branch forked: merge the integration branch in,
+  verify and push, as
+  [Every push goes out on a current base](#every-push-goes-out-on-a-current-base)
+  says, then read the new run before debugging. No commits → the branches
+  below.
 - A red `Automated Code Review` whose error names merge conflicts → read
   mergeability again and take the mergeability watch's branch.
 - Any other red `Automated Code Review` → read
   [references/failed-review-run.md](references/failed-review-run.md)
-  before the debugging branch below. A run that failed without posting
-  a review is not the diff's fault: it reruns on infrastructure errors,
-  at most twice, and it never counts as a round.
-- Any failure → `superpowers:systematic-debugging`, or under reduced mode
+  before the debugging branch below. A review that failed without
+  posting is not the diff's fault: it reruns after an infrastructure
+  error or a cancelled run, at most twice, and it never counts as a
+  round.
+- A red on a suite the pull request body records as an environment-caused
+  red (`implement-issue` step 7) → a real failure, the same as any other
+  below. CI's run is the verdict that bar deferred to, so the local
+  environment never explains it away. A CI run that skipped that suite is
+  no verdict: the red stays unresolved, the loop cannot hand off, and it
+  says so to the human, naming the suite and the skip.
+- Any other failure → `superpowers:systematic-debugging`, or under reduced mode
   the discipline `implement-issue` step 7 states inline: find the cause before
-  writing the fix. Then produce the fix, verify locally, commit
-  (Conventional Commits), push, resume watching.
+  writing the fix. Then merge the integration branch in, produce the fix,
+  verify locally, commit (Conventional Commits), push, resume watching,
+  per [Every push goes out on a current base](#every-push-goes-out-on-a-current-base).
 - A red docs check → the same footing as a red test. A docs check judges
   whether the pull request's docs kept up with its change:
   `check-docs-drift`, a repo-local skill that extends it, or a docs check
@@ -250,8 +347,14 @@ inline comments, and each thread's `isResolved`.
   blindly implement a suggestion. Under reduced mode, keep that rigor by
   hand: judge each finding on its merits, answer a wrong one with the
   reasoned disagreement rather than a fix, and separate blocking findings
-  from the rest before working any of them. Then handle the round as a
-  unit: apply every agreed change via
+  from the rest before working any of them. A finding on a hot section
+  goes to the human first, per
+  [A section that keeps drawing findings](#a-section-that-keeps-drawing-findings).
+  Then handle the round as a
+  unit: when the round has a change to push, merge the integration branch
+  in first, per [Every push goes out on a current base](#every-push-goes-out-on-a-current-base),
+  then apply every agreed change to its whole class, per
+  [Fix a finding's class](#fix-a-findings-class), via
   `superpowers:test-driven-development`, or test-first by hand under
   reduced mode, verify once, split the result
   into commits at the granularity below, push once, reply on every
@@ -263,7 +366,8 @@ inline comments, and each thread's `isResolved`.
   - pushback is the reasoned disagreement;
   - a follow-up issue names the filed issue;
   - left undone names the `Left undone` line the finding was recorded as,
-    for a non-blocking finding the human did not approve filing.
+    for a non-blocking finding the human did not approve filing, or a
+    finding on a section the human deferred.
   The last-handled marker advances only when every finding has that
   reply. A commit without an inline reply does not count as addressed.
   A PR conversation comment is not a substitute.
@@ -329,6 +433,97 @@ inline comments, and each thread's `isResolved`.
   staged, and `git status` after the last one to confirm nothing was
   left behind.
 
+### Fix a finding's class
+
+A finding is one instance of a **class**: the rule, check or query it
+tests, together with the input property that breaks it. "Two check runs
+share a display name" is an instance. Its class is "what identifies a check
+run", and the class's other members are the same name in two workflow
+files, a check a GitHub App posts, two jobs in one workflow, and a rerun.
+A round that fixes the instance alone draws the next member from the next
+round, one CI and review round per member. So fix the class in the round
+that raises its first instance:
+
+1. Name the class in one line.
+2. List its members: every other input with the same property that
+   reaches the same rule, in what the pull request changes.
+3. Fix every member, test-first where the change is testable, in the
+   finding's commit. A class whose members other threads already raised
+   is the "one fix, one commit" case above.
+4. A member in code the pull request leaves untouched is a non-blocking
+   finding, per
+   [Not every finding is worth blocking on](#not-every-finding-is-worth-blocking-on).
+5. Reply on the thread with the class, the members fixed and the commit.
+
+Done when every member in the pull request's changes is fixed, and every
+other member is drafted for the human or recorded under `Left undone`.
+
+### A section that keeps drawing findings
+
+A **section** is the rule, paragraph, function or block that an earlier
+round's fix changed. Judge it from the finding and that fix commit's diff,
+since an outdated thread carries no line number. A section is **hot** once
+two rounds in a row each raise a finding on it after that fix.
+
+At the second of those rounds, after triage and before the merge or any
+edit, ask the human once for that section. The whole round waits for the
+answer, since it goes out in one push:
+
+> Rounds <N> and <N+1> both raised findings on <section>, which round <K>'s
+> fix changed:
+> - <each finding on the section, one line, with its triage>
+>
+> Keep hardening <section>, or defer its findings to Left undone?
+> (harden / defer)
+
+Where the bindings record `Automated review blocks merge` as `yes`, add one
+line before the question: a deferred finding's thread stays open until a
+human resolves it, and the merge waits on it.
+
+Record the answer on the pull request the moment it arrives, before the
+merge or any edit, so a loop resumed at any later point reads it there:
+
+| Answer | Record it | Every finding on the section, this round and later |
+|---|---|---|
+| Harden | Post a PR conversation comment, `<section>: keep hardening, the human's answer at round <N+1>`. It records state and answers no thread | Work it as any other finding. The section's question is settled for this pull request |
+| Defer | Add a line per finding under `Left undone`, as [Not every finding is worth blocking on](#not-every-finding-is-worth-blocking-on) says, each naming the section | Reply on its thread with its `Left undone` line. It takes no fix and no push |
+
+A round whose findings all sit on deferred sections pushes nothing, so the
+newest review stays on the head and the loop can
+[hand off](#running-out-of-work-is-a-handoff).
+
+### Every push goes out on a current base
+
+Every push the loop makes carries the integration branch as it stands:
+a review round's fixes, a red check's fix, a docs fix, a base fix the
+CI watch found. Before the first edit of the fix, while the tree is still
+clean, merge the integration branch in:
+
+```bash
+git fetch origin
+git merge origin/<integration-branch>
+```
+
+A merge into uncommitted changes either aborts or mixes the conflict
+resolution into the fix, so the merge comes first. A conflict takes the
+mergeability watch's rows: resolve and commit the merge, or
+`git merge --abort`, report the conflicting paths, stop and ask. Then make
+the fix and verify once, on the tree that holds both the merge and the
+fix. Right before the push, `git fetch origin` once more. When the
+integration branch moved, merge it again and verify again. One push
+carries the merge and the fix.
+
+So CI runs on the tree that would merge, and a failure the base already
+fixed fails no check twice.
+
+**No merge-only push.** The merge goes out with a fix and never alone.
+A poll with nothing to push, such as a clean round, a round answered by
+pushback alone, or an inherited failure, merges nothing. A merge-only push
+starts another CI run and, cap permitting, another review round on a pull
+request that was otherwise settled. The two merges that are the fix itself
+stay: the conflict the mergeability watch merges in, and a red check the
+base already fixed.
+
 ### The pull request is the state
 
 The in-session state above is a cache, not the record. **Everything the loop
@@ -340,6 +535,7 @@ without that cache re-derives rather than gives up:
 | Last-seen conclusion per check | The current check-run conclusions on the head commit |
 | Which threads are answered | The unresolved inline threads carrying a reply from the authoring side after the reviewer's last comment. Every other unresolved thread is still open, and a thread whose last comment is the reviewer's is the case to re-triage |
 | What has already been fixed | The commits on the branch since the PR opened, and their messages |
+| Which sections the human ruled on | Two reads the `Review-comment query` leaves out: `gh pr view <N> --json body` and `gh api --paginate repos/<owner>/<repo>/issues/<N>/comments`, which pages through every conversation comment. Defer: the body's `Left undone` lines that name a section. Harden: a comment from the authoring side reading `<section>: keep hardening` |
 
 So a loop **re-diagnoses before it acts**: read the PR's current state, decide
 what it is, and only then choose a branch. Never assume the state that was true
@@ -394,10 +590,12 @@ These bind on every path, and none of them is a judgment call:
 - **A stale branch is diagnosed, not debugged.** A failure caused by the base
   moving on rather than by the diff is not a bug in the change, and
   `systematic-debugging` will burn a cycle discovering that. Read
-  `mergeStateStatus` first. `DIRTY` is the conflict the mergeability watch
-  merges in. `BEHIND` on a branch that still reads `MERGEABLE` is the case
-  to say so and let the human decide: nothing blocks CI there, and bringing
-  the base in unasked is a change the human did not request.
+  `mergeStateStatus` first, and the base's log for a failing file the
+  branch does not touch, as the CI watch says. `DIRTY` is the conflict the
+  mergeability watch merges in. `BEHIND` on a branch that still reads
+  `MERGEABLE` blocks nothing: the next push of a fix brings the base in.
+  With nothing to push, say so and let the human decide, per
+  [No merge-only push](#every-push-goes-out-on-a-current-base).
 
 ### Not every finding is worth blocking on
 
@@ -426,6 +624,10 @@ that some replies are "filed as #N" under GitHub or "filed as
 without that approval. Deferring is a decision the loop states on the
 thread, never a silence and never a PR conversation comment.
 
+A deferral pushes nothing, and a round resolves threads only after a push,
+so a deferred finding's thread stays open until a human resolves it. The
+[handoff](#running-out-of-work-is-a-handoff) names each one.
+
 **Stop conditions**, deliberately simple, no auto-idle heuristics: the
 human explicitly says stop; the PR is closed or merged; the loop runs out of
 work, below; the session ends — with
@@ -435,41 +637,80 @@ re-derives its state rather than starting over.
 When the stop is merge, invoke `prune-worktrees` from the `main` checkout,
 after `log-friction` where the paragraph below runs it.
 It reports done before the loop ends. A PR closed without merging leaves
-its worktree in place.
+its worktree in place. A session in a borrowed worktree, a linked worktree
+that an orchestrator or the harness created for it, skips the prune and says
+so once: the worktree's owner removes it, and sibling worktrees may belong
+to other live sessions.
 
-Under `dev-flow`, the loop runs `log-friction` once, on the first poll that
-reads the pull request settled, at the out-of-work handoff, or at a merge,
-whichever comes first. After a settled run the loop keeps watching; the
-handoff and the merge stay stops. On a merge it runs before
+Under `dev-flow`, the loop runs `log-friction` once, at the handoff below or
+at a merge, whichever comes first. On a merge it runs before
 `prune-worktrees`, while the session is still in the worktree.
-`dev-flow` step 3 defines settled and holds the rule.
 
 ### Running out of work is a handoff
 
-The loop has nothing left to do when four things hold on the current head:
-mergeability reads `MERGEABLE`, CI is green, every inline thread is answered,
-and the automated round cap is exhausted so no further round can arrive. The
-cap is what makes this terminal rather than merely quiet. While another round
-can still fire, green means keep watching and saying nothing is right.
+The pull request is **settled**, and the loop has nothing left to do, when
+four things hold on the current head:
+
+1. Mergeability reads `MERGEABLE`.
+2. CI is green, counting every inherited failure as passed. The CI watch
+   defines inherited.
+3. Every inline thread is answered.
+4. No automated round can arrive. The signals are below.
+
+While a round can still arrive, green means keep watching, and the loop says
+nothing.
 
 **Read all four on one poll.** The base branch moves without a push to this
 one, so a head whose checks went green an hour ago can conflict now, with
 those checks still green.
 
-**An exhausted cap looks exactly like a healthy green.** The per-round job
-reports skipped and the aggregate check passes, so a PR nobody will review
-again is indistinguishable on its checks from one waiting on its next round.
-Nothing turns red, and nothing announces that the automated pass is over.
+**No round can arrive** when any one of these holds:
 
-So the loop says it, once, and stops: the pull request is ready for human
-review and merges cleanly into the integration branch, this is what was
-verified, this is what was deferred and where it is tracked. Compare the
-round count against `AUTOMATED_REVIEW_ROUNDS` rather than against the
-documented default, which a repo may have raised. Undrafting and
-merging stay human actions under the non-goals below — the handoff is a
-message, not a state change. A loop that instead kept polling would spend API
-calls watching a finished pull request while the one person who could move it
-has no idea it is their turn.
+| Signal | How to read it |
+|---|---|
+| The newest automated review is on the head commit | The command below prints `true`. A repeat review of an unchanged head is suppressed, so the next round needs a push |
+| The automated round cap is exhausted | The count of completed `github-actions[bot]` reviews reaches `AUTOMATED_REVIEW_ROUNDS`, or 3 where the variable is unset. A repo may have raised it, so read the variable |
+| The bindings record a `Manual review trigger` | A round starts only on that comment, and only the human approves posting it |
+| The bindings record `Automated reviewer` as `unknown`, and no `Manual review trigger` | `setup` writes `unknown` when it confirms no automated-review workflow, so no automated review arrives |
+
+```bash
+gh pr view <N> --json headRefOid,reviews --jq \
+  '.headRefOid == ([.reviews[] | select(.author.login | test("^github-actions(\\[bot\\])?$"))] | last | .commit.oid)'
+```
+
+`gh pr view` reads the bot as `github-actions` and the REST API as
+`github-actions[bot]`, so the filter takes both.
+
+An exhausted cap and a review already on the head both look like a healthy
+green. Nothing turns red, and nothing announces that the automated pass is
+over. So the loop says it, once:
+
+- the pull request is ready for human review and merges cleanly into the
+  integration branch;
+- what was verified;
+- what was deferred, and where it is tracked;
+- each deferred finding's thread still open, for the human to resolve;
+- each inherited failure by check name, red on the integration branch too.
+
+Then the loop stops. With a `Manual review trigger` row, the message ends
+with one question instead:
+
+> Post `<the row's comment>` to start another review round? (yes / no)
+
+On yes, post the comment with `gh pr comment <N> --body '<comment>'` and
+resume watching. The posted trigger is **outstanding** until the account
+the row names submits a review after that comment. A review from anyone
+else in the meantime, a human or another bot, leaves it outstanding: the
+reviewer the comment started has not answered yet. A row that names no
+account leaves the trigger outstanding until the human says the round
+arrived. While it is outstanding, no signal
+holds: the previous review still sits on the unchanged head, so the
+review-on-head signal would hand off before the requested round lands. On
+no, the loop stops.
+
+Undrafting and merging stay human actions under the non-goals below. The
+handoff is a message, not a state change. It hands the pull request to the one
+person who can move it next.
 
 The worktree survives this stop. Pruning is keyed to the merge above, and a
 pull request handed to a human has not merged — the branch still needs its
@@ -479,7 +720,7 @@ checkout.
 pull request; never takes the PR out of draft; no force-push or history rewrite — plain
 commit and push only; never applies feedback blindly. A merge commit
 that brings the integration branch in is a plain commit and push, so
-the mergeability watch stays inside these.
+the mergeability watch and the merge before each push stay inside these.
 
 **Error handling.** The repo's CLI being unauthenticated or rate-limited
 → surface to the human, pause rather than crash. A CI failure the agent
@@ -501,6 +742,7 @@ Force-push is never the way through; a conflict the loop cannot resolve
 | CI-status query | `gh pr checks <N>` |
 | Review-comment query | The `gh api graphql` call below this table: review bodies, their inline threads, `isResolved`, and each comment's review id |
 | Automated reviewer | Whatever the repo's `Automated reviewer` binding records, which `setup` writes and `code-review-setup` configures. The loop reads it to report what reviewed a round, never to choose a code path |
+| Manual review trigger | Optional. The comment that starts a review round in a repo whose reviewer runs only on request, posted only on the human's OK, and the account whose review answers it. The handoff reads it; an absent row leaves the other signals |
 | Interactive review skill | `apptension-review:code-review` |
 
 ### The `Review-comment query` call

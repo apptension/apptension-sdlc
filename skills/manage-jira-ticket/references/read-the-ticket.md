@@ -1,9 +1,11 @@
 # Read the ticket
 
-Read when `run-preflight` reads a ticket at its step 3.
+Read when `run-preflight` reads a ticket at its step 3, or `refine-scope`
+reads one.
 
-`run-preflight` already checked the argument's site and key prefix against
-the bindings. One call returns the body and every comment:
+The caller already checked the argument's site and key prefix against the
+bindings, by `run-preflight`'s step 2 rules. One call returns the body and
+every comment:
 
     jira_get_issue(
       issueKey: "GA-240",
@@ -57,4 +59,4 @@ written.
 
 **Done when** every comment is read, every image attachment is read, every
 other attachment is named, and every attachment URL matched the recorded
-site. Hand the content back to the caller, which runs pre-flight next.
+site. Hand the content back to the caller.

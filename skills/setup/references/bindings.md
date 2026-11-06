@@ -28,6 +28,7 @@ row's value when the thing it names changes, rather than its label.
 | Stack | <language and runtime version>, <package manager>, <framework> |
 | Verification | `<command>`, `<command>` |
 | Automated reviewer | `AUTOMATED_REVIEWER=<claude or codex>` |
+| Automated review blocks merge | `yes` \| `no` \| unknown |
 | Commit convention | <convention> |
 | Specs and plans | `<specs path>`, `<plans path>` |
 | Board | **<project title>** / <view name>, <owner kind> `<owner>`, project #<number>, view #<view number> |
@@ -37,12 +38,18 @@ row's value when the thing it names changes, rather than its label.
 
 ## Reserved labels
 
-The heading and all fourteen row labels are reserved. Consumers match a
+The heading and all fifteen row labels are reserved. Consumers match a
 label verbatim: one looking for `Default branch` and finding `Main branch`
 reads the row as absent. Rows such as `Code host`, `Issue tracker`, `CI
 provider` and `Stack` carry step 1's detection into the written record, so
 a later consumer has a label to match. A repo may add rows of its own.
 Values are the repo's own; labels are fixed.
+
+`Manual review trigger` is an optional label, written only when a
+human names the comment. See [`Manual review trigger`](#manual-review-trigger).
+
+`Scope refinement` is an optional label, written only when a human asks
+for it. See [`Scope refinement`](#scope-refinement).
 
 Deviations get their own rows (`Issue tracker | Jira, project key ABC,
 site abc.atlassian.net`), so the next reader sees the deviation instead of
@@ -70,6 +77,49 @@ sets up or confirms a suite. Setup fills `E2E` from that section's `Location` ro
 `unknown` from the gate's E2E question. The two sections share no other
 rows, and each skill probes for its own heading before writing.
 
+## `CI provider` reads `none`
+
+`none` records a human's confirmation that no CI runs on pull requests,
+given at the gate. `pr-checks` then reads a head with no checks as green.
+`unknown` means setup found no CI it knows, which an unsupported provider
+also produces, so `pr-checks` still reports a head with no checks there.
+
+`none` stands until a human changes it. Detection replaces it when it finds
+CI configuration it knows. A repo that adds CI through any other provider
+changes the row to that provider in the same change, since setup cannot see
+that provider.
+
+## `Manual review trigger`
+
+A repo whose reviewer runs only on request records the comment that starts
+a round and the account whose review answers it:
+
+    | Manual review trigger | `@codex review` comment, posted only on the human's OK; answered by `chatgpt-codex-connector[bot]` |
+
+The account is the review author's login as the REST API reports it, read
+off a review that reviewer already posted. The mention in the comment is
+often not that login.
+
+`pr-checks` reads it as a sign that no round arrives on its own. It hands
+off a green pull request with every thread answered, and asks the human
+before it posts the comment. A repo whose reviewer runs on every push has
+no such row.
+
+## `Scope refinement`
+
+When a human asks to require scope refinement before work starts, write:
+
+    | Scope refinement | required |
+
+This requires a Scope refined comment for Open and Planned tickets.
+Started tickets without a marker get every ticket-only check and no
+required-marker gap, because refinement cannot post a marker for them.
+
+Keep an existing row on a re-run. Otherwise leave it absent, including in
+a fresh section. `refine-scope`'s `Check the scope` owns what this setting
+requires and the fallback when the row is absent. `run-preflight` calls
+that operation before anyone is assigned or the ticket moves.
+
 ## `Board` names a view
 
 A GitHub Project holds several views, and more than one can be a board
@@ -91,8 +141,10 @@ this workflow's stages to them:
     | Tracker statuses | Ready → `Selected for Development`, In progress → `In Progress`, In review → `Code Review` |
 
 The left side is this workflow's stage: `In progress` and `In review`,
-which `implement-issue` steps 4 and 10 move through, and the optional
-`Ready`, which a standalone `plan-issue` run moves a planned ticket to. The
+which `implement-issue` steps 4 and 10 move through, the optional `Ready`,
+which a standalone `plan-issue` run moves a planned ticket to, and the
+optional `Backlog`, which `refine-scope` moves a ticket to when it sends a
+product question back. The
 right side is the project's status, backticked because it matches Jira
 character for character. Under a GitHub tracker the moves are board
 columns recorded in `Board`.
@@ -111,6 +163,7 @@ reads as the row absent for that key's tickets.
 | `none` for a stage | The workflow has no such stage, such as review living in the pull request. The stage is skipped without comment |
 | `unknown` | Nobody has said yet |
 | No `Ready` | Complete. A standalone `plan-issue` run skips that move and says so once |
+| No `Backlog` | Complete. A product question sent back skips that move without comment |
 | Row absent under GitHub | Nothing reads it, so nothing changes |
 | Row absent under Jira | A stop in the flows that move tickets |
 

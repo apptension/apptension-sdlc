@@ -1,0 +1,6 @@
+# A new push to a pull request cancels that pull request's older run, its
+# review included. A rerun waits for the group instead of cancelling. Other
+# events key on their own SHA and are never cancelled.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.run_attempt == 1 }}

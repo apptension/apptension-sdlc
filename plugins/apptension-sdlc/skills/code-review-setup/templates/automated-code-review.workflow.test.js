@@ -7,6 +7,7 @@ const path = require('node:path');
 
 const workflowPath = path.join(__dirname, '..', 'workflows', 'automated-code-review.yml');
 const legacyWorkflowPath = path.join(__dirname, '..', 'workflows', 'claude-code-review.yml');
+const ciWorkflowPath = path.join(__dirname, '..', 'workflows', '%%CI_WORKFLOW_FILE%%');
 const schemaPath = path.join(__dirname, '..', 'schemas', 'review-findings.schema.json');
 
 function assertCodexEnvironment(prompt) {
@@ -35,8 +36,13 @@ test('automated review workflow keeps its round cap, provider, permission, and c
 
   assert.equal(fs.existsSync(legacyWorkflowPath), false, 'the legacy independent Claude review workflow must not run beside the selector');
   assert.match(workflow, /^name: Automated Code Review$/m);
-  assert.match(workflow, /pull_request_target:\n(?:[^\n]*\n)*?    types: \[opened, synchronize, reopened\]/);
-  assert.match(workflow, /concurrency:\n  group: automated-code-review-pr-\$\{\{ github\.event\.pull_request\.number \}\}\n  cancel-in-progress: true/);
+  assert.match(workflow, /^on:\n  workflow_call:\n    secrets:\n      ANTHROPIC_API_KEY:\n        required: false\n      OPENAI_API_KEY:\n        required: false\n/m);
+  assert.doesNotMatch(workflow, /concurrency:/, 'a review-level group could let an older head round cancel the newest head review, so only the CI run group cancels a review');
+  assert.doesNotMatch(workflow, /^\s+pull_request_target:/m);
+  assert.doesNotMatch(workflow, /wait-for-ci|--wait\b/, 'the CI run calls the review after CI, so nothing polls for CI');
+  assert.doesNotMatch(workflow, /ref: \$\{\{ github\.sha \}\}/, 'a trusted checkout pins the review workflow own commit, never the caller sha');
+  assert.equal((workflow.match(/ref: \$\{\{ job\.workflow_sha \}\}/g) || []).length, 2, 'codex-review and post-review each check out the review workflow own commit');
+  assert.equal((workflow.match(/repository: \$\{\{ job\.workflow_repository \}\}/g) || []).length, 2, 'each trusted checkout names the repository that holds the review workflow');
   assert.match(workflow, /AUTOMATED_REVIEWER: \$\{\{ vars\.AUTOMATED_REVIEWER \}\}/);
   assert.match(workflow, /openai\/codex-action@[0-9a-f]{40} {2}# v[0-9.]+\n/, 'codex-action must be pinned to a commit SHA, not a floating tag (openai/codex-action#150)');
   assert.match(workflow, /sandbox: read-only/);
@@ -48,6 +54,7 @@ test('automated review workflow keeps its round cap, provider, permission, and c
   assert.match(round, /outputs:\n      can_review: \$\{\{ steps\.review-round\.outputs\.can_review \}\}/);
   assert.match(round, /codex_timeout: \$\{\{ steps\.review-round\.outputs\.codex_timeout \}\}/);
   assert.match(round, /codex_job_timeout: \$\{\{ steps\.review-round\.outputs\.codex_job_timeout \}\}/);
+  assert.match(round, /stale: \$\{\{ steps\.head\.outputs\.stale \}\}/);
   assert.match(round, /GH_TOKEN: \$\{\{ secrets\.GITHUB_TOKEN \}\}/);
   assert.match(round, /HEAD_SHA: \$\{\{ github\.event\.pull_request\.head\.sha \}\}/);
   assert.match(round, /gh api --paginate "\/repos\/\$GITHUB_REPOSITORY\/pulls\/\$PR_NUMBER\/reviews" --jq '[^\n]*' \| wc -l/);
@@ -71,6 +78,12 @@ test('automated review workflow keeps its round cap, provider, permission, and c
   assert.ok(conflictStop < round.indexOf('- id: review-round'), 'the conflict stop must run before the round count');
   assert.match(round, /BASE_REF: \$\{\{ github\.event\.pull_request\.base\.ref \}\}/);
   assert.match(round, /--jq '\.mergeable \| tostring'/, 'gh --jq prints null as an empty line, so the read must stringify it');
+  const staleStop = round.indexOf('- name: Stop on a superseded head');
+  assert.ok(staleStop !== -1, 'review-round must stop on a superseded head');
+  assert.ok(staleStop < conflictStop, 'the head check must be the first step, before the conflict stop');
+  assert.match(round, /id: head\n/);
+  assert.match(round, /name: Stop on merge conflicts\n\s+if: steps\.head\.outputs\.stale != 'true'/, 'a superseded head skips the conflict wait');
+  assert.match(round, /STALE: \$\{\{ steps\.head\.outputs\.stale \}\}/);
 
   const claude = job(workflow, 'claude-review');
   assert.match(claude, /needs: \[validate-provider, review-round\]/);
@@ -80,10 +93,10 @@ test('automated review workflow keeps its round cap, provider, permission, and c
   assert.match(claude, /pull-requests: read/);
   assert.doesNotMatch(claude, /pull-requests: write/);
   assert.match(claude, /github_token: \$\{\{ secrets\.GITHUB_TOKEN \}\}/);
-  assert.doesNotMatch(claude, /id-token: write/, 'the Claude job authenticates with GITHUB_TOKEN, not the OIDC app-token exchange, which rejects pull_request_target tokens');
+  assert.doesNotMatch(claude, /id-token: write/, 'the Claude job authenticates with GITHUB_TOKEN and holds no id-token permission for the OIDC app-token exchange');
   assert.match(claude, /anthropic_api_key: \$\{\{ secrets\.ANTHROPIC_API_KEY \}\}/);
-  assert.equal((workflow.match(/ANTHROPIC_API_KEY/g) || []).length, 1, 'only the Claude job may reference ANTHROPIC_API_KEY');
-  assert.equal((workflow.match(/secrets\.GITHUB_TOKEN/g) || []).length, 8, 'only the read-only conflict stop and round guard, wait-for-ci, and provider context fetches use secrets.GITHUB_TOKEN');
+  assert.equal((workflow.match(/ANTHROPIC_API_KEY/g) || []).length, 2, 'only the workflow_call declaration and the Claude job may reference ANTHROPIC_API_KEY');
+  assert.equal((workflow.match(/secrets\.GITHUB_TOKEN/g) || []).length, 8, 'only the read-only head check, conflict stop and round guard in review-round, and the provider context and CI result fetches use secrets.GITHUB_TOKEN');
   assert.match(claude, /ref: refs\/pull\/\$\{\{ github\.event\.pull_request\.number \}\}\/merge/);
   assert.match(claude, /fetch-depth: 0/);
   assert.match(claude, /persist-credentials: false/);
@@ -136,6 +149,8 @@ test('automated review workflow keeps its round cap, provider, permission, and c
   assert.deepEqual(JSON.parse(inlineSchema[1]), sharedSchema);
   assert.equal(JSON.stringify(sharedSchema.properties.criteria).match(/"max(?:Items|Length)"/), null, 'a long criterion or a long list must not fail the provider: the publisher bounds the comment');
   assert.match(claude, /name: Write Claude review artifact/);
+  assert.match(claude, /name: Upload Claude review output\n\s+id: upload\n/);
+  assert.match(claude, /artifact_id: \$\{\{ steps\.upload\.outputs\.artifact-id \}\}/);
   assert.match(claude, /name: review-output/);
   assert.match(claude, /path: review-output\/review-findings\.json/);
   assert.match(claude, /if-no-files-found: error/);
@@ -145,29 +160,15 @@ test('automated review workflow keeps its round cap, provider, permission, and c
     'Claude may run only the intended read-only Git subcommands',
   );
 
-  const wait = job(workflow, 'wait-for-ci');
-  assert.match(wait, /needs: \[validate-provider, review-round\]/);
-  assert.match(wait, /needs\.review-round\.outputs\.can_review == 'true'/);
-  assert.match(wait, /timeout-minutes: 20/);
-  assert.match(wait, /permissions:\n      actions: read/);
-  assert.match(wait, /ref: \$\{\{ github\.sha \}\}/);
-  assert.match(wait, /persist-credentials: false/);
-  assert.match(wait, /HEAD_SHA: \$\{\{ github\.event\.pull_request\.head\.sha \}\}/);
-  assert.match(wait, /%%FETCH_SCRIPT%%\.%%EXT%%/);
-  assert.match(wait, /--wait/);
-  assert.match(wait, /--head-sha "\$HEAD_SHA"/);
-  assert.doesNotMatch(wait, /--out /);
-  assert.doesNotMatch(wait, /docs\.yml/);
-
   const codex = job(workflow, 'codex-review');
-  assert.match(codex, /needs: \[validate-provider, review-round, wait-for-ci\]/);
+  assert.match(codex, /needs: \[validate-provider, review-round\]\n/);
   assert.match(codex, /needs\.review-round\.outputs\.can_review == 'true'/);
   assert.match(codex, /permissions:\n      actions: read\n      contents: read\n      pull-requests: read/);
   assert.doesNotMatch(codex, /pull-requests: write/);
   assert.match(codex, /issues: read/, 'reading the author conversation comments needs the issues scope, because a pull request comment is an issue comment');
   assert.match(codex, /openai-api-key: \$\{\{ secrets\.OPENAI_API_KEY \}\}/);
   assert.match(codex, /safety-strategy: drop-sudo/);
-  assert.equal((workflow.match(/OPENAI_API_KEY/g) || []).length, 1, 'only the Codex job may reference OPENAI_API_KEY');
+  assert.equal((workflow.match(/OPENAI_API_KEY/g) || []).length, 2, 'only the workflow_call declaration and the Codex job may reference OPENAI_API_KEY');
   assert.doesNotMatch(codex, /allow-bots: true/);
   assert.match(codex, /allow-bot-users: 'claude\[bot\]'/);
   assert.match(codex, /allow-users: '\*'/);
@@ -189,13 +190,23 @@ test('automated review workflow keeps its round cap, provider, permission, and c
   assert.match(codex, /rm -rf -- pull-request\/\.review-context\n\s+mkdir -- pull-request\/\.review-context/, 'Codex must replace an untrusted context symlink before writing');
   assert.doesNotMatch(codex, /mkdir -p pull-request\/\.review-context/, 'Codex must not follow a PR-controlled context symlink');
   assert.ok(codex.includes('name: Fetch %%CI_WORKFLOW_FILE%% workflow results'));
-  assert.match(codex, /HEAD_SHA: \$\{\{ github\.event\.pull_request\.head\.sha \}\}/);
+  assert.match(codex, /RUN_ID: \$\{\{ github\.run_id \}\}/, 'the review reads the CI results of the run that called it');
+  assert.match(codex, /RUN_ATTEMPT: \$\{\{ github\.run_attempt \}\}/);
   assert.match(codex, /node trusted-review\/\.github\/scripts\/%%FETCH_SCRIPT%%\.%%EXT%%/);
+  assert.match(codex, /--repo "\$GITHUB_REPOSITORY"/);
+  assert.match(codex, /--run-id "\$RUN_ID" --attempt "\$RUN_ATTEMPT"/);
+  assert.doesNotMatch(codex, /--head-sha/);
   assert.ok(codex.includes('--out pull-request/.review-context/%%CI_RESULTS_FILE%%'));
   assert.doesNotMatch(codex, /node pull-request\/\.github\/scripts\/%%FETCH_SCRIPT%%/);
   assert.doesNotMatch(codex, /TMPDIR:/, 'codex-review must not add a writable TMPDIR');
   assert.match(codex, /name: Checkout trusted review instructions/);
-  assert.match(codex, /ref: \$\{\{ github\.sha \}\}/);
+  assert.match(codex, /repository: \$\{\{ job\.workflow_repository \}\}\n\s+ref: \$\{\{ job\.workflow_sha \}\}\n\s+path: trusted-review/);
+  assert.ok(
+    codex.indexOf('name: Require the review workflow\'s own commit') < codex.indexOf('name: Checkout trusted review instructions'),
+    'the commit guard must run before the trusted checkout',
+  );
+  assert.match(codex, /WORKFLOW_SHA: \$\{\{ job\.workflow_sha \}\}/);
+  assert.match(codex, /WORKFLOW_REPOSITORY: \$\{\{ job\.workflow_repository \}\}/);
   assert.match(codex, /path: trusted-review/);
   assert.match(codex, /prompt-file: trusted-review\/\.github\/codex\/prompts\/review\.md/);
   assert.match(codex, /output-schema-file: trusted-review\/\.github\/schemas\/review-findings\.schema\.json/);
@@ -240,6 +251,8 @@ test('automated review workflow keeps its round cap, provider, permission, and c
   assert.match(codex, /jq -e 'type == "object"' "\$FINDINGS"/, 'a truncated or non-object review file must fail loudly');
 
   assert.match(codex, /actions\/upload-artifact@v4[\s\S]*?name: review-output/);
+  assert.match(codex, /name: Upload Codex review output\n\s+id: upload\n/);
+  assert.match(codex, /artifact_id: \$\{\{ steps\.upload\.outputs\.artifact-id \}\}/);
 
   const poster = job(workflow, 'post-review');
   assert.match(poster, /if: \$\{\{ always\(\) &&/);
@@ -249,11 +262,27 @@ test('automated review workflow keeps its round cap, provider, permission, and c
   assert.match(poster, /timeout-minutes: 5/);
   assert.match(poster, /permissions:\n      contents: write\n      pull-requests: write/);
   assert.equal((workflow.match(/pull-requests: write/g) || []).length, 1, 'post-review is the sole write-scoped job');
-  assert.match(poster, /name: Checkout trusted validator/);
-  assert.match(poster, /ref: \$\{\{ github\.sha \}\}/);
+  assert.match(poster, /name: Checkout trusted validator\n\s+if: needs\.review-round\.outputs\.can_review == 'true'\n\s+uses: actions\/checkout@v4\n\s+with:\n\s+repository: \$\{\{ job\.workflow_repository \}\}\n\s+ref: \$\{\{ job\.workflow_sha \}\}\n/);
+  const commitGuard = poster.match(/- name: Require the review workflow's own commit\n\s+if: ([^\n]+)\n/);
+  assert.ok(commitGuard, 'post-review must guard the review workflow commit');
+  assert.equal(commitGuard[1], "needs.review-round.outputs.can_review == 'true'", 'the guard shares the trusted checkout condition');
+  assert.ok(poster.indexOf("name: Require the review workflow's own commit") < poster.indexOf('name: Checkout trusted validator'), 'the commit guard must run before the trusted checkout');
+  assert.match(poster, /WORKFLOW_SHA: \$\{\{ job\.workflow_sha \}\}/);
+  assert.match(poster, /WORKFLOW_REPOSITORY: \$\{\{ job\.workflow_repository \}\}/);
   assert.doesNotMatch(workflow, /pull_request\.base\.sha/, 'a trusted checkout of base.sha predates files added to the base since the pull request opened');
   assert.doesNotMatch(poster, /refs\/pull\/\$\{\{ github\.event\.pull_request\.number \}\}\/merge/);
-  assert.match(poster, /actions\/download-artifact@v4[\s\S]*?name: review-output/);
+  const providerArtifactId = "needs.validate-provider.outputs.provider == 'claude' && needs.claude-review.outputs.artifact_id || needs.codex-review.outputs.artifact_id";
+  const download = poster.match(/- name: Download review output\n[\s\S]*?(?=\n {6}- name:)/);
+  assert.ok(download, 'post-review must download the review output');
+  assert.match(download[0], /actions\/download-artifact@v4/);
+  assert.ok(download[0].includes(`artifact-ids: \${{ ${providerArtifactId} }}`), 'the download names the provider artifact by ID');
+  assert.match(download[0], /merge-multiple: true/);
+  assert.doesNotMatch(download[0], /name: review-output/, 'a name lookup could pick up an artifact from an earlier attempt');
+  assert.ok(poster.includes(`ARTIFACT_ID: \${{ ${providerArtifactId} }}`));
+  assert.ok(
+    poster.indexOf("name: Require the provider's review artifact ID") < poster.indexOf('name: Download review output'),
+    'the artifact ID guard must run before the download',
+  );
   assert.match(poster, /actions\/github-script@v7/);
   assert.match(poster, /require\('\.\/\.github\/scripts\/automated-review\.%%EXT%%'\)/);
   assert.doesNotMatch(poster, /codex-review\.js/);
@@ -275,10 +304,11 @@ test('automated review workflow keeps its round cap, provider, permission, and c
   assert.match(poster, /changedFiles: files\.map\(\(file\) => file\.filename\)/);
   assert.match(poster, /criteria: review\.criteria/);
 
-  const aggregate = job(workflow, 'review-complete');
+  const aggregate = job(workflow, 'review-verdict');
   assert.match(aggregate, /if: \$\{\{ always\(\) \}\}/);
   assert.match(aggregate, /needs: \[validate-provider, review-round, claude-review, codex-review, post-review\]/);
-  assert.match(aggregate, /name: Automated Code Review/);
+  assert.match(aggregate, /name: Review verdict\n/);
+  assert.match(aggregate, /STALE: \$\{\{ needs\.review-round\.outputs\.stale \}\}/);
   assert.match(aggregate, /\[ "\$VALIDATE_RESULT" = 'success' \] \|\| exit 1/);
   assert.match(aggregate, /\[ "\$CLAUDE_RESULT" = 'success' \] \|\| exit 1/);
   assert.match(aggregate, /\[ "\$CODEX_RESULT" = 'success' \] \|\| exit 1/);
@@ -294,6 +324,9 @@ test('automated review workflow keeps its round cap, provider, permission, and c
   assert.match(validator, /ACTOR: \$\{\{ github\.actor \}\}/);
   assert.match(validator, /\[\[ "\$ACTOR" == \*'\[bot\]' && "\$ACTOR" != 'claude\[bot\]' \]\]/);
   assert.ok(validator.indexOf('name: Reject untrusted bot actors') < validator.indexOf('id: provider'), 'bot guard must run before provider validation and the wildcard action allowlist');
+  assert.match(validator, /HEAD_REPO: \$\{\{ github\.event\.pull_request\.head\.repo\.full_name \}\}/);
+  assert.ok(validator.indexOf('name: Reject untrusted bot actors') < validator.indexOf('name: Reject fork pull requests'), 'the fork gate follows the bot guard');
+  assert.ok(validator.indexOf('name: Reject fork pull requests') < validator.indexOf('id: provider'), 'the fork gate must run before provider validation');
   assert.match(aggregate, /permissions: \{\}/);
   assert.equal(
     (workflow.match(/resolveAddressedThreads/g) || []).length,
@@ -302,11 +335,40 @@ test('automated review workflow keeps its round cap, provider, permission, and c
   );
 });
 
-function conflictStopScript() {
-  const round = job(fs.readFileSync(workflowPath, 'utf8'), 'review-round');
-  const step = round.match(/- name: Stop on merge conflicts\n[\s\S]*?\n {8}run: \|\n((?: {10}.*\n|\n)+)/);
-  assert.ok(step, 'expected the conflict stop run script');
+// A step opens with its name or, when it has none, its id.
+function stepScript(jobName, stepName, file = workflowPath) {
+  const source = job(fs.readFileSync(file, 'utf8'), jobName);
+  const escaped = stepName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const step = source.match(new RegExp(`- (?:name|id): ${escaped}\\n[\\s\\S]*?\\n {8}run: \\|\\n((?: {10}.*\\n|\\n)+)`));
+  assert.ok(step, `expected the ${stepName} run script`);
   return step[1].replace(/^ {10}/gm, '');
+}
+
+function conflictStopScript() {
+  return stepScript('review-round', 'Stop on merge conflicts');
+}
+
+// Runs a step's script as Actions does, with the given environment and gh
+// stubbed to run `ghBody`. Returns the exit status, stdout and what the step
+// appended to GITHUB_OUTPUT.
+function runStep(script, env, ghBody = 'exit 0') {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'step-run-'));
+  fs.writeFileSync(path.join(dir, 'gh'), `#!/bin/sh\n${ghBody}\n`, { mode: 0o755 });
+  const outputFile = path.join(dir, 'github-output');
+  fs.writeFileSync(outputFile, '');
+  const result = childProcess.spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', script], {
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      PATH: `${dir}${path.delimiter}${process.env.PATH}`,
+      GITHUB_OUTPUT: outputFile,
+      GITHUB_REPOSITORY: 'acme/widgets',
+      ...env,
+    },
+  });
+  const output = fs.readFileSync(outputFile, 'utf8');
+  fs.rmSync(dir, { recursive: true, force: true });
+  return { status: result.status, stdout: result.stdout, stderr: result.stderr, output };
 }
 
 // Runs the step as Actions does, with gh, sleep and date stubbed: each gh call
@@ -369,6 +431,98 @@ test('the conflict stop fails a conflicted pull request and lets every other one
   const flaky = runConflictStop(['fail', 'false']);
   assert.equal(flaky.status, 1, 'a failed read must count as null and be read again');
   assert.match(flaky.stdout, /^::error::/m);
+});
+
+test('the fork gate fails a fork and an empty head repo', () => {
+  const script = stepScript('validate-provider', 'Reject fork pull requests');
+
+  const fork = runStep(script, { HEAD_REPO: 'someone/widgets' });
+  assert.equal(fork.status, 1, 'a fork has no secrets in its CI run, so it gets no review');
+  assert.match(fork.stdout, /^::error::Fork pull requests get no automated review: a fork's CI run has no secrets\. A maintainer reviews this one by hand\./m);
+
+  const deleted = runStep(script, { HEAD_REPO: '' });
+  assert.equal(deleted.status, 1, 'a deleted fork reads as an empty head repo and must fail closed');
+  assert.match(deleted.stdout, /^::error::Fork pull requests/m);
+
+  assert.equal(runStep(script, { HEAD_REPO: 'acme/widgets' }).status, 0, 'a branch of this repository is reviewed');
+});
+
+test('the stale check marks a moved head and passes the current one', () => {
+  const script = stepScript('review-round', 'Stop on a superseded head');
+  const env = { PR_NUMBER: '7', HEAD_SHA: 'aaa' };
+
+  const moved = runStep(script, env, 'echo bbb');
+  assert.equal(moved.status, 0);
+  assert.match(moved.output, /^stale=true$/m);
+
+  const current = runStep(script, env, 'echo aaa');
+  assert.equal(current.status, 0);
+  assert.match(current.output, /^stale=false$/m);
+
+  const read = runStep(script, env, 'echo "$*" >&2; echo aaa');
+  assert.equal(read.stderr.trim(), 'api /repos/acme/widgets/pulls/7 --jq .head.sha', 'the head is read live from the pull request');
+});
+
+test('the stale check fails loudly when it cannot read the head', () => {
+  const script = stepScript('review-round', 'Stop on a superseded head');
+  const failed = runStep(script, { PR_NUMBER: '7', HEAD_SHA: 'aaa' }, 'echo "HTTP 502: Bad Gateway" >&2; exit 1');
+  assert.notEqual(failed.status, 0, 'a failed read must fail the step, never pass as not stale');
+  assert.doesNotMatch(failed.output, /stale=/, 'a failed read must write no verdict');
+});
+
+test('the round guard marks a superseded head as not reviewable without reading reviews', () => {
+  const script = stepScript('review-round', 'review-round');
+  const env = { PR_NUMBER: '7', HEAD_SHA: 'aaa', MAX_ROUNDS: '3', CODEX_TIMEOUT: '12' };
+
+  const stale = runStep(script, { ...env, STALE: 'true' }, 'echo "unexpected gh call" >&2; exit 1');
+  assert.equal(stale.status, 0);
+  assert.match(stale.output, /^codex_timeout=12$/m, 'the timeout outputs are written first');
+  assert.match(stale.output, /^can_review=false$/m);
+  assert.doesNotMatch(stale.output, /can_review=true/);
+  assert.equal(stale.stderr, '', 'a superseded head needs no review count');
+
+  const current = runStep(script, { ...env, STALE: 'false' }, 'true');
+  assert.equal(current.status, 0);
+  assert.match(current.output, /^can_review=true$/m, 'a current head with no earlier review is reviewed');
+});
+
+test('the workflow-commit guard refuses an empty SHA or another repository', () => {
+  const sha = 'a'.repeat(40);
+  const guards = [
+    stepScript('codex-review', "Require the review workflow's own commit"),
+    stepScript('post-review', "Require the review workflow's own commit"),
+  ];
+  for (const script of guards) {
+    const run = (WORKFLOW_SHA, WORKFLOW_REPOSITORY) => runStep(script, { WORKFLOW_SHA, WORKFLOW_REPOSITORY });
+    assert.equal(run('', 'acme/widgets').status, 1, 'an empty SHA cannot pin the checkout');
+    assert.equal(run('abc', 'acme/widgets').status, 1, 'a short SHA is no commit');
+    assert.equal(run('A'.repeat(40), 'acme/widgets').status, 1, 'a SHA is lowercase hex');
+    assert.equal(run(`${sha}0`, 'acme/widgets').status, 1, 'a 41 character SHA is no commit');
+    assert.equal(run(sha, 'other/widgets').status, 1, 'a review workflow from another repository is not trusted');
+    assert.equal(run(sha, '').status, 1);
+    assert.equal(run(sha, 'acme/widgets').status, 0);
+  }
+});
+
+test('the artifact-ID guard refuses an empty or non-numeric ID', () => {
+  const script = stepScript('post-review', "Require the provider's review artifact ID");
+  const run = (ARTIFACT_ID) => runStep(script, { ARTIFACT_ID });
+  assert.equal(run('').status, 1, 'a provider that uploaded nothing leaves no artifact to download');
+  assert.equal(run('abc').status, 1);
+  assert.equal(run('0').status, 1);
+  assert.equal(run('42abc').status, 1);
+  assert.equal(run('4242').status, 0);
+});
+
+test('the verdict fails a superseded head', () => {
+  const script = stepScript('review-verdict', 'Require the selected review path to succeed');
+  const env = { VALIDATE_RESULT: 'success', REVIEW_ROUND_RESULT: 'success', CAN_REVIEW: 'false' };
+
+  const superseded = runStep(script, { ...env, STALE: 'true' });
+  assert.equal(superseded.status, 1, 'a head a newer push replaced was never reviewed');
+  assert.match(superseded.stdout, /::notice::A newer push superseded this head before its review started\. The newer head's run reviews it\./);
+
+  assert.equal(runStep(script, { ...env, STALE: 'false' }).status, 0, 'a head the round cap or an earlier review stopped passes');
 });
 
 test('each review provider interpolates only its own model and effort variables', () => {
@@ -444,4 +598,53 @@ test('review schema requires every object property and models optional values as
   assert.deepEqual(finding.properties.severity.type, ['string', 'null']);
   assert.ok(finding.properties.severity.enum.includes(null));
   assertAllPropertiesRequired(schema);
+});
+
+test('the CI workflow calls the review after CI and owns the required check', () => {
+  const ci = fs.readFileSync(ciWorkflowPath, 'utf8');
+
+  const review = job(ci, 'review');
+  assert.match(review, /name: Review\n/);
+  assert.match(review, /needs: \[[^\]\n]+\]\n/, 'the review waits for the CI jobs');
+  assert.match(review, /if: \$\{\{ !cancelled\(\) && github\.event_name == 'pull_request' \}\}/);
+  assert.match(review, /uses: (?:\.\/|[\w.-]+\/[\w.-]+\/)\.github\/workflows\/automated-code-review\.yml(?:@[\w.\/-]+)?\n/);
+  assert.match(review, /ANTHROPIC_API_KEY: \$\{\{ secrets\.ANTHROPIC_API_KEY \}\}/);
+  assert.match(review, /OPENAI_API_KEY: \$\{\{ secrets\.OPENAI_API_KEY \}\}/);
+  assert.doesNotMatch(review, /secrets: inherit/, 'the model keys go to the review call by name');
+  assert.match(review, /permissions:\n      actions: read\n      contents: write\n      issues: read\n      pull-requests: write/);
+
+  const result = job(ci, 'review-result');
+  assert.ok(result.includes("'Automated Code Review' || 'Automated Code Review (not a pull request)'"), 'only a pull request run carries the required name');
+  assert.match(result, /needs: \[review\]/);
+  assert.match(result, /if: \$\{\{ always\(\) && github\.event_name == 'pull_request' \}\}/);
+  assert.match(result, /permissions: \{\}/);
+  assert.match(result, /REVIEW_RESULT: \$\{\{ needs\.review\.result \}\}/);
+});
+
+// The supersede group is an optional install row, and a CI file that already had a
+// workflow-level group keeps its own, so only the shipped group is checked.
+test('the shipped supersede group cancels only from a first attempt, so a rerun waits', (t) => {
+  const ci = fs.readFileSync(ciWorkflowPath, 'utf8');
+  const group = ci.match(/^concurrency:\n  group: ci-\$\{\{ github\.workflow \}\}-\$\{\{ github\.event\.pull_request\.number \|\| github\.sha \}\}\n  cancel-in-progress: ([^\n]*)\n/m);
+  if (!group) {
+    t.skip('the CI file carries no shipped supersede group');
+    return;
+  }
+
+  assert.equal(
+    group[1],
+    "${{ github.event_name == 'pull_request' && github.run_attempt == 1 }}",
+    'a rerun of an older head must wait for the group, never cancel the newest head run',
+  );
+});
+
+test('review-result passes only on a successful review', () => {
+  const script = stepScript('review-result', 'Require a completed review', ciWorkflowPath);
+  const run = (REVIEW_RESULT) => runStep(script, { REVIEW_RESULT });
+
+  assert.equal(run('success').status, 0);
+  for (const result of ['failure', 'cancelled', 'skipped', '']) {
+    assert.equal(run(result).status, 1, `a review that ended '${result}' must fail the required check`);
+  }
+  assert.match(run('cancelled').stderr, /^::error::The review ended 'cancelled'\./m);
 });

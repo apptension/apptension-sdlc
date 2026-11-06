@@ -15,12 +15,12 @@ Re-runs dedup on the id. The `source` lets a later `dev-flow` run recover
 which skill the issue is an instance of, with no internal name on screen.
 Rendered markdown hides the line.
 
-Before drawing up the table, list the open issues. The read is safe before
-the gate:
-
-```bash
-gh issue list --label repo-setup --state open --json number,body
-```
+Before drawing up the table, list the open issues through
+`manage-github-issue`'s `Search open issues`, with keywords
+`"repo-setup" in:body` and no label. GitHub search indexes HTML comments,
+so the search finds the marker on an issue whose `repo-setup` label was
+deleted, which GitHub removes from every issue. The read is safe before the
+gate.
 
 Skip every entry whose `repo-setup:<id>` appears in a returned body. Match
 the id alone, never the whole marker: issues filed before `source` existed

@@ -7,6 +7,9 @@ Read when the run is standalone: no `dev-flow` invoked this skill.
 - Skip step 4. Assign nobody and move nothing to In progress. The
   implementation run assigns whoever runs it, at its step 4.
 - Cut no branch.
+- Product decisions the human sends back at the gate post their comment
+  and move the card to `Backlog`, and the run ends with no handoff. The
+  run assigned nobody, so nobody is unassigned.
 - The spec and plan stay behind as untracked working files.
   `run-preflight`'s clean-tree check exempts them, so the later
   `implement-issue` run starts on this tree.

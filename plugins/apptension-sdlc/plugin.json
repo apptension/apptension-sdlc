@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "apptension-sdlc",
-  "version": "0.25.17",
+  "version": "0.25.78",
   "description": "Apptension SDLC processes as skills, each carrying its own portable agent contract for how we work.",
   "author": {
     "name": "Apptension"

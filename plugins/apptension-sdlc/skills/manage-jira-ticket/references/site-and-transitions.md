@@ -1,8 +1,8 @@
 # Jira site checks, transitions and stops
 
 Read when a Jira response names a host, before a transition, when a
-transition or check does not succeed cleanly, when moving to `Ready`, or
-when a Jira operation stops.
+transition or check does not succeed cleanly, when moving to `Ready` or
+`Backlog`, or when a Jira operation stops.
 
 ## The site is trusted, not verified
 
@@ -52,6 +52,7 @@ plus every `from: "*"` edge. The current status:
 |---|---|
 | `In progress` | The `status` field from the read |
 | `In review` | The status the `In progress` transition's response confirmed, or the read's when no `In progress` transition ran |
+| `Backlog` | The status the `In progress` transition's response confirmed, or the read's when no `In progress` transition ran |
 | `Ready` | The `status` field from the read |
 
 Check the stage's recorded status against the filtered `name`s. Compare as
@@ -123,6 +124,21 @@ An absent `Ready` is never a stop; the ticket stays where it is. The
 row-level stop in [Jira stops](#jira-stops) is for `In progress` and
 `In review` only.
 
+## Moving to Backlog
+
+`refine-scope` moves a ticket to `Backlog` when it sends a product question
+back. Run
+[the collision check](#checking-for-a-transition-name-collision) first, then
+[resolve the transition](#resolving-a-jira-transition).
+
+| `Tracker statuses` | Behaviour |
+|---|---|
+| Records a `Backlog` status | Transition to it |
+| `none` for `Backlog`, no `Backlog` entry, or the whole row absent or `unknown` | Skip the move with no comment |
+
+An absent `Backlog` is never a stop. A stop in the transition itself is
+reported, and the caller's run ends all the same.
+
 ## Jira stops
 
 Every operation of this skill uses this table.
@@ -134,6 +150,7 @@ Every operation of this skill uses this table.
 | The argument's site ≠ the recorded site | **Hard stop.** Another company's Jira |
 | The site of a standalone `plan-issue` comment ≠ the recorded site | **Hard stop**, before the `Ready` transition, after one comment landed. Point the entry at the recorded site, then delete the comment by hand |
 | The site of the assignment ≠ the recorded site | **Hard stop**, after one assignment landed. Point the entry at the recorded site, then undo the assignment by hand |
+| The site of an unassignment ≠ the recorded site | **Hard stop**, after one unassignment landed. Point the entry at the recorded site, then restore that ticket's assignee by hand |
 | The argument's key prefix is none of the recorded keys | Confirm, or add the key to the bindings row |
 | [Transition-name collision](#checking-for-a-transition-name-collision) | **Stop before transitioning.** Fix `Tracker statuses` or rename the transition |
 | `jira_transition` refuses, naming candidates | Name which, by fixing the workflow or the row |

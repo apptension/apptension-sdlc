@@ -68,6 +68,18 @@ class GhError(Exception):
     pass
 
 
+@dataclass(frozen=True)
+class Outcome:
+    path: Path
+    removed: bool
+    reason: str | None = None
+
+    def line(self) -> str:
+        if self.removed:
+            return f"{self.path}: removed"
+        return f"{self.path}: kept: {self.reason}"
+
+
 # Ignored directories every checkout rebuilds from its lockfiles. An ignored
 # entry inside one of these is no reason to keep a worktree; any other ignored
 # file, such as a local `.env`, is.
@@ -146,41 +158,97 @@ def gh_pr_status(branch: str, *, cwd: Path) -> str | None:
     if not isinstance(pr_head, str) or not pr_head:
         return None
     local = _git(cwd, "rev-parse", f"refs/heads/{branch}", check=False)
-    if local.returncode != 0 or local.stdout.strip() != pr_head:
+    if local.returncode != 0:
         return None
+    if local.stdout.strip() != pr_head:
+        return "MOVED"
     return "MERGED"
 
 
-def prune_merged_worktrees(*, cwd: Path, pr_status: Callable[[str], str | None]) -> None:
+def _keep_reason(
+    wt: Worktree,
+    path: Path,
+    main: Path,
+    current: Path | None,
+    pr_status: Callable[[str], str | None],
+) -> str | None:
+    if path == main:
+        return "main checkout"
+    if current is not None and path == current:
+        return "current"
+    if wt.locked:
+        return "locked"
+    if wt.prunable or not path.exists():
+        return "prunable"
+    if wt.branch is None:
+        return "no branch"
+    state = pr_status(wt.branch)
+    if state == "MOVED":
+        return "branch tip moved"
+    if state != "MERGED":
+        return "no merged pull request"
+    status = _status(path)
+    if status is None:
+        return "status unreadable"
+    if _holds_work(status):
+        return "holds changes or ignored files"
+    return None
+
+
+def prune_merged_worktrees(
+    *,
+    cwd: Path,
+    pr_status: Callable[[str], str | None],
+    dry_run: bool = False,
+    report: Callable[[Outcome], None] = lambda outcome: None,
+) -> list[Outcome]:
+    # `report` sees each outcome as it is decided, so a later `gh` failure
+    # cannot hide the removals that came before it.
     cwd = cwd.resolve()
     worktrees = _list_worktrees(cwd)
     if not worktrees:
-        return
+        return []
     main = worktrees[0].path.resolve()
     current = _current_worktree(cwd, worktrees)
+    outcomes: list[Outcome] = []
     for wt in worktrees:
         path = wt.path.resolve()
-        if path == main:
-            continue
-        if current is not None and path == current:
-            continue
-        if not path.exists() or wt.locked or wt.prunable:
-            continue
-        if wt.branch is None or pr_status(wt.branch) != "MERGED":
-            continue
-        status = _status(path)
-        if status is None or _holds_work(status):
-            continue
-        _git(main, "worktree", "remove", str(path), check=False)
-    _git(main, "worktree", "prune")
+        try:
+            reason = _keep_reason(wt, path, main, current, pr_status)
+        except GhError as exc:
+            report(Outcome(path=path, removed=False, reason=f"pull request lookup failed: {exc}"))
+            raise
+        if reason is None and not dry_run:
+            result = _git(main, "worktree", "remove", str(path), check=False)
+            if result.returncode != 0:
+                error = result.stderr.strip() or f"git exited {result.returncode}"
+                reason = f"remove failed: {error}"
+        outcome = Outcome(path=path, removed=reason is None, reason=reason)
+        report(outcome)
+        outcomes.append(outcome)
+    if not dry_run:
+        _git(main, "worktree", "prune")
+    return outcomes
 
 
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
-    cwd = Path(args[0]).resolve() if args else Path.cwd()
+    dry_run = "--dry-run" in args
+    paths = [arg for arg in args if arg != "--dry-run"]
+    cwd = Path(paths[0]).resolve() if paths else Path.cwd()
     try:
-        prune_merged_worktrees(cwd=cwd, pr_status=lambda branch: gh_pr_status(branch, cwd=cwd))
+        prune_merged_worktrees(
+            cwd=cwd,
+            pr_status=lambda branch: gh_pr_status(branch, cwd=cwd),
+            dry_run=dry_run,
+            report=lambda outcome: print(outcome.line(), flush=True),
+        )
     except GhError as exc:
         print(str(exc), file=sys.stderr)
         return 1
+    except subprocess.CalledProcessError as exc:
+        print((exc.stderr or "").strip() or f"{' '.join(exc.cmd)} failed", file=sys.stderr)
+        return 1
+    if dry_run:
+        print("dry run: no worktree removed")
     return 0

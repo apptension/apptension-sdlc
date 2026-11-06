@@ -19,7 +19,10 @@ enforces point 4. Where a harness cannot enforce it, honour it anyway.
 A plan or to-do tool that does not gate approval leaves point 3 open. Use
 it to show progress, and still get the approval.
 
-- Ask clarifying questions in one round.
+- Ask clarifying questions in one round. The round holds how questions
+  only, and comes after `refine-scope`'s `Confirm product decisions`,
+  because a send back ends the run. See
+  [design-track.md](design-track.md#product-decisions).
 - The plan lives wherever the harness keeps it. Never write it into the
   repo or name a path for it.
 - An interrupted session restarts the design gate.

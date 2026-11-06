@@ -35,19 +35,39 @@ Absent row:
 
 ## 2. Prune merged worktrees
 
-Before the branch or worktree is created, invoke `prune-worktrees` from the
-`current` checkout. Done when it reports done; a failure it reports is this
-step's failure.
+First tell whether the session runs in a **borrowed worktree**: a linked
+worktree that an orchestrator or the harness created for this session before
+it started. The session is in a linked worktree when the two paths differ:
+
+```bash
+git rev-parse --git-dir --git-common-dir
+```
+
+A linked worktree the session added itself, earlier in this run, is not
+borrowed.
+
+| Workspace | Do |
+|---|---|
+| Borrowed worktree | Skip `prune-worktrees` and say the line below once |
+| Otherwise | Before the branch or worktree is created, invoke `prune-worktrees` from the `current` checkout |
+
+> This session runs in a worktree it did not create, so `prune-worktrees`
+> is skipped: the worktree's owner removes it, and sibling worktrees may
+> belong to other live sessions.
+
+Done when the skip is said, or `prune-worktrees` reports done; a failure it
+reports is this step's failure.
 
 ## 3. Cut the branch
 
 | Case | Do |
 |---|---|
 | Standalone, and the ticket has a local branch from a stopped run | Switch to it and cut none, per [standalone.md](standalone.md#resuming-a-stopped-run) |
+| Borrowed worktree | Stay in it and add no worktree. Cut the branch in place, with the main checkout's commands, and leave the owner's branch as it is |
 | Another issue is in progress in the checkout, the tree cannot be made clean, or the change is broad enough to want a throwaway workspace | Add a worktree |
 | Otherwise | Stay in the main checkout |
 
-Main checkout:
+Main checkout, or a borrowed worktree:
 
 ```bash
 git fetch origin

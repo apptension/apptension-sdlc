@@ -31,10 +31,10 @@ requires:
 
 # Installing automated code review
 
-This skill copies a working review workflow into a repo instead of
-having the next engineer rebuild it from prose. The bundle in
-`templates/` is the general shape; four `%%…%%` tokens carry everything
-that differs per repo. The result: every pull request gets one
+This skill copies a working review workflow into a repo, so the next
+engineer does not rebuild it from prose. The bundle in `templates/` is
+the general shape, and six `%%…%%` tokens carry everything that differs
+per repo. The result: every pull request's CI run ends in one
 provider-selected automated review, posted by a trusted publisher,
 capped per PR, and one advisory comment checking the acceptance
 criteria of the issues it closes.
@@ -55,15 +55,36 @@ anything.
 | `fetch-ci-results.test.js` | `.github/scripts/%%FETCH_SCRIPT%%.test.%%EXT%%` |
 | `review-prompt.md` | `.github/codex/prompts/review.md` |
 | `review-findings.schema.json` | `.github/schemas/review-findings.schema.json` |
-| `scripts-package.json` | `.github/scripts/package.json` — `js` flavor only |
+| `scripts-package.json` | `.github/scripts/package.json`, `js` flavor only |
+| `ci-review-jobs.yml` | Appended to `jobs:` in `.github/workflows/%%CI_WORKFLOW_FILE%%` |
+| `ci-concurrency.yml` | Inserted after `on:` in `.github/workflows/%%CI_WORKFLOW_FILE%%`, its own gate row |
 
-The workflow selects one provider per repo — Claude or Codex — and
-fails closed on any other value. Claude reviews immediately; Codex
-first waits for the repo's CI workflow on the same head and reads its
-conclusion. Both emit the same structured findings, and one trusted
-publisher validates and posts them. The tests ship with the machinery
-and assert its load-bearing shape: the Codex action's SHA pin, the
-permission split, the round cap.
+The last two are fragments. They edit the repo's CI file and write no
+file of their own.
+
+The review workflow runs only on `workflow_call`. The CI file's
+`review` job, named `Review`, calls it on a `pull_request` event once
+the CI jobs in `%%CI_NEEDS%%` finish, on any outcome, so no job holds a
+runner while CI runs. It passes the two model keys by name. Its
+`review-result` job reports `Automated Code Review`, the check branch
+protection requires, and passes only when the review succeeded. The
+required name lives in the CI file because a called workflow's jobs
+show as `Review / <job>`. Off a pull request, `review-result` is skipped
+under the name `Automated Code Review (not a pull request)`, because a
+skipped job reports success and must never satisfy the required check.
+
+The review workflow selects one provider per repo, Claude or Codex, and
+fails closed on any other value. Claude and Codex both start after the
+CI jobs in `%%CI_NEEDS%%` finish. Codex also reads those jobs' results
+from its own run: `%%FETCH_SCRIPT%%` lists the run's jobs, each from
+the newest attempt that ran it, leaves out the review's own, and writes
+the CI conclusion, the failed jobs and the end of each failed job's log
+to `.review-context/%%CI_RESULTS_FILE%%`. A CI job outside `%%CI_NEEDS%%`
+that is still running shows there as unfinished. Both providers emit
+the same structured findings, and one trusted publisher validates and
+posts them. The tests ship with the machinery and assert its
+load-bearing shape: the Codex action's SHA pin, the permission split,
+the round cap.
 
 `scripts-package.json` pins `.github/scripts/` to CommonJS so the `js`
 flavor keeps running if the repo's root package.json ever declares
@@ -79,14 +100,16 @@ guess.
 
 | Token | How it resolves |
 |---|---|
-| `%%CI_WORKFLOW_FILE%%` | The workflow file that runs the repo's verification suite on pull requests (`verify.yml` here means nothing elsewhere — read `.github/workflows/` for files with `pull_request` triggers and ask which one is the suite). |
-| `%%CI_RESULTS_FILE%%` | Filename the CI wait writes under `.review-context/`. Default `ci-results.md`; keep an existing install's name on re-run. |
-| `%%FETCH_SCRIPT%%` | Basename of the CI-wait script. Default `fetch-ci-results`; keep an existing install's name on re-run. |
+| `%%CI_WORKFLOW_FILE%%` | The workflow file that runs the repo's verification suite on pull requests. It takes both fragments and calls the review. `verify.yml` here means nothing elsewhere, so read `.github/workflows/` for files with `pull_request` triggers and ask which one is the suite. |
+| `%%CI_NEEDS%%` | The CI jobs the review starts after, as a YAML flow list such as `[verify]`. Propose every job no other job needs, reading the CI file with any installed `review` and `review-result` jobs taken out: `review-result` needs `review`, so proposing it makes a cycle GitHub rejects. On a re-run, propose the installed `review` job's own `needs:`. The human confirms. |
+| `%%REVIEW_USES%%` | The `uses:` target of the review call. Derived, not asked: [Two install steps](#two-install-steps) gives the rule. |
+| `%%CI_RESULTS_FILE%%` | Filename under `.review-context/` that the fetch script writes the CI run's results to. Default `ci-results.md`; keep an existing install's name on re-run. |
+| `%%FETCH_SCRIPT%%` | Basename of the script that reads the CI run's results. Default `fetch-ci-results`; keep an existing install's name on re-run. |
 | `%%EXT%%` | `cjs` when the repo's root package.json declares `"type": "module"`, else `js`. Derived, not asked. |
 
 Two more answers come from the human, not from tokens:
 
-- **The reviewer**: `claude` or `codex`. Asked, never defaulted — it
+- **The reviewer**: `claude` or `codex`. Asked, never defaulted. It
   decides which API key the repo's owner pays for.
 - **CI wiring** (optional): a CI step running
   `node --test .github/scripts/*.test.<ext>`, where `<ext>` is the
@@ -96,6 +119,62 @@ Two more answers come from the human, not from tokens:
   `MODULE_NOT_FOUND` and runs no test. Offered as its own approval row because it
   edits an existing workflow file; declining leaves the tests runnable
   locally.
+
+## Two install steps
+
+GitHub runs a call only when the called workflow's `on:` includes
+`workflow_call`. A CI file pinned to a branch whose copy lacks that
+trigger fails its whole run, CI jobs included. So an install lands in
+two pull requests, and `%%REVIEW_USES%%` records which one this run
+writes.
+
+Read the integration branch's copy of the review workflow:
+
+```
+gh api "repos/<owner>/<repo>/contents/.github/workflows/automated-code-review.yml?ref=<branch>" -H 'Accept: application/vnd.github.raw'
+```
+
+`<owner>/<repo>` is the repo being installed, from
+`gh repo view --json nameWithOwner`. The review refuses trusted files
+from any other repository. `<branch>` is the integration branch from
+the `Branching model` binding: a row naming a branch gives that branch,
+an absent row gives `Default branch`, and `unknown` is a question for
+the human.
+
+| The branch's copy | `%%REVIEW_USES%%` | Step |
+|---|---|---|
+| Absent (404), or its `on:` has no `workflow_call` | `./.github/workflows/automated-code-review.yml` | 1. The CI file calls the review from its own commit. The install pull request's CI run reviews it with the files it adds. |
+| Its `on:` has `workflow_call` | `<owner>/<repo>/.github/workflows/automated-code-review.yml@<branch>` | 2. The CI file calls the integration branch's copy. |
+
+Step 1 leaves a gap. Under the `./` call, the review workflow and every
+file it checks out at `job.workflow_sha` come from the pull request's
+own commit, so a pull request can change the prompt, schema and scripts
+its own review runs with. The gap stays open until the pin merges.
+
+Whenever this run renders `./`, the gate carries a follow-up issue for
+the repo's tracker, titled
+`Pin the automated code review call to <branch>`. It asks to pin the
+review call to
+`<owner>/<repo>/.github/workflows/automated-code-review.yml@<branch>`
+once the install merges, by re-running `code-review-setup`. Its body
+says why: until then a pull request can change its own review prompt.
+Nothing else runs after the merge, so this issue is what brings step 2
+back.
+
+One open follow-up issue serves every run until the pin merges. Search
+the tracker's open issues by that title first; under GitHub Issues:
+
+```
+gh issue list --state open --search 'in:title "Pin the automated code review call"'
+```
+
+An open match is the follow-up issue: the gate shows it, the write step
+files nothing, and the report names it. With none open, the gate
+carries a new draft, written through the `issue-authoring` skill.
+
+A re-run that finds the CI file calling `./` while the branch's copy
+has `workflow_call` renders the pin. With every other file current, the
+`uses:` line is the one change it offers.
 
 ## One schema across repos
 
@@ -110,81 +189,160 @@ touches, so an operator who knows one install knows them all.
 | Actions variables, optional | `CLAUDE_REVIEW_MODEL`, `CLAUDE_REVIEW_EFFORT`, `CODEX_REVIEW_MODEL`, `CODEX_REVIEW_EFFORT` | Model and effort overrides; unset uses the workflow's defaults: `gpt-6-luna` for Codex |
 | Secret | `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` | Exactly the one matching the selector |
 | Bindings row | `Automated reviewer` | The selector value, recorded in the repo's Dev flow bindings table |
+| Bindings row | `Automated review blocks merge` | `yes` or `no`, read from the integration branch's rules, or `unknown`. `implement-issue` fixes small deferred minors before the PR opens only when it reads `yes` |
 
 ## The install procedure
 
 1. **Pre-flight.** `gh auth status` succeeds; the operator can set
    repository variables (needs admin); the repo's bindings table is
    located (`CLAUDE.md`, or `AGENTS.md` where that is the repo's
-   agent-instruction file). Inventory `.github/workflows/` for existing
+   agent-instruction file); its `Branching model` row names the
+   integration branch. Read whether an open review thread blocks a merge
+   into that branch, from both places GitHub can require it:
+
+   ```bash
+   gh api repos/<owner>/<repo>/branches/<branch>/protection \
+     --jq '.required_conversation_resolution.enabled'
+   gh api repos/<owner>/<repo>/rules/branches/<branch> \
+     --jq '[.[] | select(.type == "pull_request")
+            | .parameters.required_review_thread_resolution] | any'
+   ```
+
+   `<branch>` goes into both paths URL-encoded, so `release/1.x` is
+   `release%2F1.x`. The branch-rules endpoint returns only rules a ruleset
+   actively enforces. Either read printing `true` gives `yes`. Both reads
+   succeeding with no `true` gives `no`; a protection read that answers 404
+   `Branch not protected` counts as `false`. Any other failure gives
+   `unknown`, and the gate asks. Inventory `.github/workflows/` for existing
    automated review workflows, including a differently named prior
    install. A missing prerequisite is named to the human, not worked
    around.
 2. **Resolve** the tokens and the reviewer, then render every template
-   in memory — contents and target paths both.
-3. **Compare against the repo.** Files alone do not decide the no-op:
-   check the configuration beside them — `gh variable list` shows
+   in memory, contents and target paths both. Render the CI file whole
+   with both fragments applied: the review jobs at the end of `jobs:`,
+   or in place of a prior install's `review` and `review-result`, and
+   the concurrency block after `on:`, unless the file already has a
+   workflow-level `concurrency:`.
+3. **Compare against the repo.** Files alone do not decide the no-op.
+   Check the configuration beside them: `gh variable list` shows
    `AUTOMATED_REVIEWER` at the resolved value (and any approved
    optional variables at theirs), `gh secret list` shows the matching
    key's name, and the bindings table carries the `Automated reviewer`
-   row. Every rendered file byte-equal to its target AND the
-   configuration current, with no competing review workflow: report
-   "already installed, nothing to write"
-   and stop — the no-op re-run. Matching files with missing or
-   different configuration — an interrupted install, or a re-run that
-   changes the provider — proceed to the gate carrying only the
-   configuration deltas. A target file that exists and differs: show
-   the diff. A competing workflow: show its path and ask whether to
-   remove it or stop; installing beside it is not an option because it
-   would duplicate reviews and provider cost. Replacing a repo's review
-   machinery is the human's call on a per-file basis, never silent.
-4. **The gate.** Present one approval covering the full file list with
-   rendered contents (or diffs), the variables to set, the
-   `Automated reviewer` bindings-row diff in the located instruction
-   file, every competing workflow approved for removal, and the
-   optional CI-wiring row. Nothing is written or removed until the
-   human approves; the CI-wiring row can be declined without declining
-   the rest.
-5. **Write** the approved template files and update the located
-   instruction file's `Automated reviewer` row to the selected value.
-   Remove each competing workflow the human approved. Leave every
-   change uncommitted. No commit, no push, no pull request — the
-   operator reviews and lands the change through the repo's own flow.
+   row and an `Automated review blocks merge` row that reads `yes` or
+   `no` and matches step 1's read. An `unknown` row is a gate question,
+   never a match. Every rendered file byte-equal to its target, the CI file
+   carrying the rendered review jobs, AND the configuration current,
+   with no competing review workflow: report "already installed,
+   nothing to write" and stop. That is the no-op re-run. The two
+   optional rows, concurrency and CI wiring, do not decide it. Matching
+   files with missing or different configuration, an interrupted
+   install or a re-run that changes the provider, proceed to the gate
+   carrying only the configuration deltas. A target file that exists
+   and differs: show the diff. A competing workflow: show its path and
+   ask whether to remove it or stop. Installing beside it is not an
+   option, because it would duplicate reviews and provider cost.
+   Replacing a repo's review machinery is the human's call on a
+   per-file basis, never silent.
+4. **The gate.** Present one approval covering:
+   - the full file list with rendered contents (or diffs);
+   - the CI file's diff with both fragments applied;
+   - the variables to set;
+   - the `Automated reviewer` and `Automated review blocks merge`
+     bindings-row diffs in the located instruction file. An `unknown`
+     read, or an existing row that differs from it, is asked here as a
+     yes or no;
+   - every competing workflow approved for removal;
+   - the follow-up issue, when `%%REVIEW_USES%%` renders `./`: the open
+     one, or a new draft;
+   - the optional concurrency row. `ci-concurrency.yml` keys a
+     workflow-level group on the pull request, so a new push cancels
+     that pull request's older run, CI and review together, and a rerun
+     waits instead of cancelling. Recommended. A CI file that already
+     has a workflow-level `concurrency:` keeps it: the gate shows that
+     block and drops the row;
+   - the optional CI-wiring row.
+
+   Nothing is written, removed or filed until the human approves.
+   Either optional row can be declined without declining the rest.
+
+   The gate stops on three findings in the CI file and names each:
+   - A `paths` or `branches` filter on its `pull_request` trigger. A
+     pull request the filter skips gets no CI run, so it gets no review
+     and the required check never reports. The human removes the
+     filter, or approves knowing a filtered pull request never gets the
+     check.
+   - A file that runs only on `pull_request_target`. The review runs
+     inside a `pull_request` CI run, so this skill does not install
+     there, and the install stops.
+   - A job with the id `review` or `review-result` that a prior
+     install did not write. When the `review` job calls
+     `.github/workflows/automated-code-review.yml`, both jobs are a
+     prior install, and step 2 replaces them. Any other job under
+     either id collides with the fragment's fixed job ids, so the
+     install stops until the human renames it.
+5. **Write** the approved template files, apply the approved fragments
+   to the CI file, and update the located instruction file's
+   `Automated reviewer` row to the selected value and its
+   `Automated review blocks merge` row to the approved value, adding
+   either row where it is absent. Remove each
+   competing workflow the human approved. When the gate carried a new
+   follow-up issue draft, file it through `issue-authoring`; the gate's
+   approval is its yes. Leave every file change uncommitted. No commit, no push, no
+   pull request: the operator reviews and lands the change through the
+   repo's own flow.
 6. **Set variables** the human approved via
    `gh variable set AUTOMATED_REVIEWER --body <value>` (and the
    optional ones the same way). The API key is different: print the
-   exact command — `gh secret set ANTHROPIC_API_KEY` or
-   `gh secret set OPENAI_API_KEY`, matching the selector — for the
+   exact command, `gh secret set ANTHROPIC_API_KEY` or
+   `gh secret set OPENAI_API_KEY` to match the selector, for the
    operator to run themselves. The key's value never passes through
    this session.
-7. **Check for residue.** `grep -rn '%%' <written files>` finds a
-   token that survived substitution; any hit is a failed install to
-   fix before reporting done.
+7. **Check for residue.** `grep -rn '%%' <written files>`, the CI file
+   included, finds a token that survived substitution. Any hit is a
+   failed install to fix before reporting done.
 8. **Report** what was written, which variables were set, the secret
-   command still to run, and that branch protection can now require
-   the aggregate check named `Automated Code Review`.
+   command still to run, the follow-up issue, filed or already open,
+   when there is one, and that branch protection requires `Automated Code Review`, the
+   check the CI file's `review-result` job reports. The review
+   workflow's own jobs show as `Review / <job>`, and none of them is
+   the required check.
 
 ## The one code adaptation point
 
 `%%FETCH_SCRIPT%%` renders CI results generically: failed job names
-plus the failed-step log. That is the honest common denominator, and
-most repos should keep it. A repo whose suite buries failures in noisy
-logs can rewrite the renderer half of the script — the functions that
-turn a completed run into markdown — to parse its own runner's output
-into named failures. For pytest, that means extracting
-`FAILED test_name - message` lines into per-test sections.
-The polling half never changes; adapt only what renders.
+plus the end of each failed job's log. That is the honest common
+denominator, and most repos should keep it. A repo whose suite buries
+failures in noisy logs can rewrite the renderer half of the script,
+the functions that turn the run's jobs and logs into markdown, to parse
+its own runner's output into named failures. For pytest, that means
+extracting `FAILED test_name - message` lines into per-test sections.
+The half that reads the run never changes; adapt only what renders.
 
-## Security shape — copied, not edited
+## The security shape is copied, not edited
 
 The workflow's value is that its security decisions are already made.
 Every install keeps, unchanged:
 
-- `pull_request_target` with prompts, schemas, validators, and the
-  publisher checked out from the base branch head, `github.sha` under
-  that event — PR-controlled code never runs in a job holding a secret or
-  write scope. The base branch head carries every review file merged since
-  the pull request opened, which its frozen `base.sha` can predate.
+- The CI file calls the review pinned to the integration branch,
+  `<owner>/<repo>/.github/workflows/automated-code-review.yml@<branch>`,
+  so every pull request runs that branch's copy. The pin resolves when
+  the run starts, so a pull request opened before a review file merged
+  still runs it. A pull request changes its own review only by editing
+  a workflow file: the `uses:` line in its CI file, which its diff
+  shows.
+- The review checks out its trusted files, the Codex prompt, the
+  schema, the fetch script and the publisher, from
+  `job.workflow_repository` at `job.workflow_sha`, never `github.sha`,
+  which under `pull_request` is the pull request's merge commit.
+  Claude's prompt and schema sit in the workflow file itself. A step
+  before each trusted checkout fails the job when `job.workflow_sha` is
+  not a 40-character commit SHA or `job.workflow_repository` is not
+  this repository, because an empty ref would check out the caller's
+  commit, which is pull request code. PR-controlled code never runs in
+  a job holding a secret or write scope. Under step 1's `./` call
+  neither this bullet nor the one above holds until the pin merges;
+  [Two install steps](#two-install-steps) says why, and how the
+  follow-up issue closes the gap.
 - The credential split: analysis jobs hold the model key and read-only
   permissions; the publisher holds `contents: write`,
   `pull-requests: write`, `issues: read` and no model key. Contents is
@@ -192,11 +350,37 @@ Every install keeps, unchanged:
   it, not because any step writes to the repository. Issue read access
   lets the publisher look up the issues a pull request closes, so the
   criteria comment's skip line and issue list never come from model
-  output. The bullet above is what
-  keeps that safe: the publisher runs base-branch code only. Codex
-  receives the key through the action's proxy rather than its
-  environment, and explicit `drop-sudo` prevents the agent from
-  inspecting the privileged proxy process.
+  output. The trusted checkout is what keeps that safe: the publisher
+  runs the review workflow's own commit only. The CI file's `review` job
+  grants the union of these permissions, and each called job narrows
+  them to its own. Codex receives the key through the action's proxy
+  rather than its environment, and explicit `drop-sudo` prevents the
+  agent from inspecting the privileged proxy process.
+- Fork pull requests fail the check. `validate-provider` fails when the
+  pull request's head repository is not this repository, a deleted fork
+  included, because a fork's CI run gets no secrets. `Automated Code
+  Review` goes red; a maintainer reviews by hand and merges past the
+  rule, or pushes the branch into this repository.
+- The publisher downloads the provider's review artifact by its ID. The
+  pull request's own CI jobs share the run and could upload an artifact
+  under the same name. A step before the download fails on an empty or
+  non-numeric ID, because a download with no name and no ID takes every
+  artifact in the run.
+- The review workflow has no concurrency group at any level. Only the
+  CI file's supersede group cancels a review, and only from a run's
+  first attempt, so a rerun never cancels. GitHub creates a pull
+  request's runs in push order as a rule but does not guarantee it, so
+  a late run for an older head can still cancel the current head's run.
+  `pr-checks` reruns that cancelled run. Each review starts when its
+  own CI finishes, so reviews for two pushes can start in either order,
+  and a group inside the review workflow would let an older head's
+  round cancel the newest one's. `review-round` reads the live pull
+  request head first. When a newer push moved it, the round calls no
+  provider and `Review verdict` fails with a notice that the newer
+  head's run reviews it. That red check lands on the old commit, not on
+  the pull request's head. The publisher repeats the head check before
+  posting, so a repo that declines the supersede group pays at most one
+  model call per superseded head.
 - Findings land on any line of the diff, context lines included, which
   matches what GitHub accepts on a hunk. A finding outside the diff is
   dropped from the inline comments, so a provider cannot comment on a
@@ -218,18 +402,20 @@ Every install keeps, unchanged:
   unchanged since an earlier round still belongs in the current report;
   the reviewer treats the delay as its own miss.
 - The Codex provider action pinned to a commit SHA. The Claude action
-  and GitHub's first-party actions track major version tags — a
-  deliberate trust call, not an oversight, and tightening it is the
-  repo owner's decision.
+  and GitHub's first-party actions track major version tags. That is a
+  deliberate trust call, and tightening it is the repo owner's
+  decision.
 - The round cap and same-head suppression run before the provider; the
   publisher repeats both checks before writing, so no configuration
   path skips them or spends model budget twice on one head.
 - `review-round` stops a pull request with merge conflicts before the
-  round count. It reads `mergeable` every 10 seconds for up to 2
-  minutes, fails with an error naming the base branch when GitHub
-  reports a conflict, and lets the review run when the value stays
-  unknown. The failure skips every provider job and posts no review, so
-  it costs no round. The step's comment in the workflow says why.
+  round count. GitHub starts no CI run on a conflicted pull request, so
+  this catches a conflict that lands while the CI run is under way. It
+  reads `mergeable` every 10 seconds for up to 2 minutes, fails with an
+  error naming the base branch when GitHub reports a conflict, and lets
+  the review run when the value stays unknown. The failure skips every
+  provider job and posts no review, so it costs no round. The step's
+  comment in the workflow says why.
 - Draft pull requests are reviewed; a same-head repeat is suppressed.
 - The Codex step carries its configurable timeout below the job's and
   `continue-on-error: true`, so a provider that writes a complete
@@ -241,10 +427,10 @@ Every install keeps, unchanged:
   it confirms addressed by the id of the comment rooting each one, so
   its output carries no handle that resolves anything by itself, and the
   publisher resolves one only after checking that the comment belongs to
-  a review this workflow itself submitted on this pull request — the bot
-  login alone is not enough, since every workflow using the hosting
-  token shares it — that the thread is still unresolved, and that this
-  round re-filed no finding at its location. A rejected id or a failed
+  a review this workflow itself submitted on this pull request, that the
+  thread is still unresolved, and that this round re-filed no finding
+  at its location. The bot login alone is not enough, since every
+  workflow using the hosting token shares it. A rejected id or a failed
   API call warns and leaves the published review successful.
 - The acceptance criteria check is advisory. Each provider reads the
   issues the pull request closes in this repository and reports each
@@ -270,6 +456,17 @@ not a substitution this skill performs.
 
 ## After the install
 
-The operator commits the files through the normal flow; the first pull
-request after that exercises the workflow. Watching its reviews — and
-fixing what they find — is the `pr-checks` skill.
+The operator commits the files through the normal flow. The install
+pull request's own CI run exercises the workflow. Under step 1's `./`
+call it reviews that pull request with the files it adds. Once it
+merges, the follow-up issue brings the operator back to re-run this
+skill for the pin. Watching the reviews, and fixing what they find, is
+the `pr-checks` skill.
+
+An install that replaces a review running on `pull_request_target`
+gives its own pull request two reviews: the base branch's workflow runs
+one, and the pull request's CI run calls the other. The publisher's
+same-head check keeps the second from posting, at the cost of one model
+call. Pull requests opened before the install merges carry the old CI
+file, so they get no review and no `Automated Code Review` until they
+merge the integration branch.

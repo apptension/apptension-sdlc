@@ -12,6 +12,10 @@ review workflow to wait for that comment. Delete the line otherwise.>
 
 <Design track: the design in two sentences, plus where the spec lives. Direct track: "Direct track — <the reason it met all four criteria>". Micro track: "Micro track — <the named surface>, promotion <did not fire | fired, and the track it moved to>".>
 
+## Product decisions
+
+<One line per product decision the plan carries: "<question> → <answer>". "None" when the plan has none.>
+
 ## Experience
 
 <UI: states shipped; imagery (or a no-art note); motion / a11y; verified at ~360×640 and in both themes. Otherwise: "N/A — no user-facing UI".>

@@ -42,12 +42,17 @@ names stay. Say so with the draft:
 
 A draft for this repository keeps its paths and evidence.
 
+Every printed draft lists its labels on a `Labels:` line that includes
+`friction-log` beside any area label `issue-authoring` picked. The parent
+skill's `friction-log` section governs when the destination also gets that
+label on a filed issue.
+
 ## A refused filing
 
 `gh issue create` can fail on permissions or on an organization or
 enterprise policy. Leave the failure as it stands, under the account the
-session uses. Print the approved draft in full (title, labels, body) in a
-fenced block, and say once:
+session uses. Print the approved draft in full (title, labels including
+`friction-log`, body) in a fenced block, and say once:
 
 > Filing to `<owner>/<repo>` was refused: <the `gh` error>. The draft is
 > above, to file or pass on. Setting `SDLC feedback` to `none` in the

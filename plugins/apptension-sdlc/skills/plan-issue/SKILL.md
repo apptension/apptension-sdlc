@@ -40,7 +40,12 @@ reduced). A stop it raises ends the run.
 ### A plan already exists
 
 Under `dev-flow` only. Invoke the tracker skill's `Find the plan handoff`.
-When the ticket has one, a standalone `plan-issue` run already planned it:
+When the ticket has one, invoke `refine-scope` to check its freshness by
+`Plan handoff freshness` in its marker reference. A stale handoff counts as
+none: name the ignored handoff and the newer Scope refined comment by their
+URLs and creation times, then run step 4 and the design gate.
+
+A current handoff means a standalone `plan-issue` run already planned it:
 say so once and keep going, without waiting.
 
 > This ticket already has a Plan handoff (<track>, <date>). Using it and
@@ -107,6 +112,10 @@ vehicle only; reduced mode never sanctions the direct or micro track.
 The craft checklist is never waived: `implement-issue` runs the
 product-experience craft checklist at its step 6 for user-facing UI, on
 every track. The gate decides only whether to write a spec and plan.
+
+The design track puts every product decision on `refine-scope`'s `Confirm
+product decisions` slate before the plan is shown, so the plan's approval
+asks no product question.
 
 Done when the track's reference file reports its own completion: the call
 stated (micro), the human's confirmation (direct), or the human's explicit

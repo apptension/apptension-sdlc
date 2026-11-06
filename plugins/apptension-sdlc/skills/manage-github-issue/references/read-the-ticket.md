@@ -1,6 +1,7 @@
 # Read the ticket
 
-Read when `run-preflight` reads a ticket at its step 3.
+Read when `run-preflight` reads a ticket at its step 3, or `refine-scope`
+reads one.
 
 ```bash
 gh issue view <N> --json number,title,body,state,labels,comments
@@ -55,4 +56,4 @@ skill describes how they are written.
 
 **Done when** every comment is read, every screenshot is downloaded, every
 `image/*` file is read, and every other file is named. Hand the content back
-to the caller, which runs pre-flight next.
+to the caller.

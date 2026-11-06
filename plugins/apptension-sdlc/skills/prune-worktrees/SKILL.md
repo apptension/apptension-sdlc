@@ -37,8 +37,20 @@ The one operation. The caller names the checkout to sweep from.
    (cd "$SKILL_DIR/tools/prune-worktrees" && uv run python -m prune_worktrees "$REPO")
    ```
 
-Done when the sweep exits 0. Exit 1 is a failed `gh` call and this
-operation's failure: report it to the caller.
+   When `git worktree list` shows worktrees this session did not create,
+   such as other sessions' on a shared host, run the same command with
+   `--dry-run` before `"$REPO"` first. The dry run prints the lines the
+   sweep would print and removes nothing. Read them, then run the sweep.
+
+3. Report the sweep's lines to the human. The sweep prints one line per
+   worktree: `<path>: removed`, or `<path>: kept: <reason>`.
+
+Done when the sweep exits 0 and its lines are reported. A worktree that
+`git worktree remove` fails on gets a `kept: remove failed` line, and the
+sweep goes on to the next one. Exit 1 is a failed `gh` call, or a failed
+`git worktree list` or `git worktree prune`, with the error on stderr. Exit 1
+is this operation's failure: report it and the lines printed before it to
+the caller.
 
 The sweep removes a worktree when its current GitHub pull request merged
 and the branch tip still matches that pull request's head. It keeps open,
@@ -46,6 +58,12 @@ closed-unmerged and no-PR worktrees, and the current, dirty and locked ones,
 merged or not. A worktree is dirty when it holds a change, an untracked
 file, or an ignored file outside `node_modules/`, `.venv/` and the Python
 cache directories. Then it runs `git worktree prune`.
+
+A kept line names the rule that kept the worktree: `main checkout`,
+`current`, `locked`, `prunable`, `no branch`, `no merged pull request`,
+`branch tip moved`, `holds changes or ignored files`, `status unreadable`,
+`remove failed: <git error>`, or `pull request lookup failed: <gh error>`,
+the last line before the sweep exits 1.
 
 When `tools/prune-worktrees/pyproject.toml` is absent from this skill's
 directory, say so in one line and report done: this run skips the sweep.
