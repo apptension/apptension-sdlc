@@ -461,7 +461,9 @@ constraints, design notes — is noise to a human reader and necessary to an
 agent. It goes in a comment on the issue, not the body.
 
 - Start the comment with a bolded `**Agent context**` line. That is how
-  `dev-flow` finds it. Under Jira the same convention holds and
+  `dev-flow` finds it. Under GitHub, `Post a comment` puts the
+  `leave-github-comments` attribution note above it, and `dev-flow` reads
+  the first line after that note. Under Jira the same convention holds and
   `dev-flow` reads it the same way, with one difference worth knowing:
   the server stamps a visible marker into the first paragraph of every
   comment it posts, on the same line. It defaults to `:claude:` and an

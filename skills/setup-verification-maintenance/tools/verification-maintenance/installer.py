@@ -52,9 +52,13 @@ def _validate_schedule(schedule: str) -> None:
     if len(fields) != 5:
         raise ValueError("schedule must be a five-field cron expression")
     # GitHub Actions supports numeric fields, names, lists, ranges and steps.
-    bounds = [(0, 59, ""), (0, 23, ""), (1, 31, ""),
-              (1, 12, "JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC"),
-              (0, 6, "SUN MON TUE WED THU FRI SAT")]
+    bounds = [
+        (0, 59, ""),
+        (0, 23, ""),
+        (1, 31, ""),
+        (1, 12, "JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC"),
+        (0, 6, "SUN MON TUE WED THU FRI SAT"),
+    ]
     for field, (low, high, names) in zip(fields, bounds, strict=True):
         aliases = {name: low + index for index, name in enumerate(names.split())}
 
@@ -84,17 +88,32 @@ def _validate_config(config: dict[str, Any]) -> dict[str, Any]:
 
     target_text = _plain_line(normalized["target"], "target")
     target = Path(target_text)
-    if (target.is_absolute() or target.name != "SKILL.md" or len(target.parts) < 2
-            or any(part in {"", ".", "..", ".git"} for part in target.parts)
-            or "\\" in target_text or ":" in target_text or any(ord(character) < 32 for character in target_text)):
+    if (
+        target.is_absolute()
+        or target.name != "SKILL.md"
+        or len(target.parts) < 2
+        or any(part in {"", ".", "..", ".git"} for part in target.parts)
+        or "\\" in target_text
+        or ":" in target_text
+        or any(ord(character) < 32 for character in target_text)
+    ):
         raise ValueError("target must name one repository-local project skill")
-    if target.parts[0] in {".verification-output", ".verification-evidence", ".verification-report.json"}:
+    if target.parts[0] in {
+        ".verification-output",
+        ".verification-evidence",
+        ".verification-report.json",
+    }:
         raise ValueError("target cannot use a reserved maintenance output root")
     target_directory = target.parent
     for protected in (INSTALL_ROOT, WORKFLOW_TARGET.parent):
-        if (target_directory == protected or target_directory in protected.parents
-                or protected in target_directory.parents):
-            raise ValueError("target scope overlaps the installed workflow or trusted runtime")
+        if (
+            target_directory == protected
+            or target_directory in protected.parents
+            or protected in target_directory.parents
+        ):
+            raise ValueError(
+                "target scope overlaps the installed workflow or trusted runtime"
+            )
     normalized["target"] = target.as_posix()
 
     branch = _plain_line(normalized["integration_branch"], "integration_branch")
@@ -108,7 +127,8 @@ def _validate_config(config: dict[str, Any]) -> dict[str, Any]:
     try:
         ref_check = subprocess.run(
             ["git", "check-ref-format", f"refs/heads/{branch}"],
-            capture_output=True, check=False,
+            capture_output=True,
+            check=False,
         )
     except OSError as error:
         raise ValueError("integration_branch validation requires Git") from error
@@ -116,15 +136,18 @@ def _validate_config(config: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("integration_branch is not a safe Git ref")
 
     repository = _plain_line(normalized["repository"], "repository")
-    if (not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository)
-            or any(part in {".", ".."} for part in repository.split("/"))):
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository) or any(
+        part in {".", ".."} for part in repository.split("/")
+    ):
         raise ValueError("repository must have owner/name form")
 
     schedule = _plain_line(normalized["schedule"], "schedule")
     _validate_schedule(schedule)
 
     bootstrap = normalized["bootstrap"]
-    if not isinstance(bootstrap, list) or not all(isinstance(item, str) for item in bootstrap):
+    if not isinstance(bootstrap, list) or not all(
+        isinstance(item, str) for item in bootstrap
+    ):
         raise ValueError("bootstrap must be a list of shell commands")
     normalized["bootstrap"] = [
         _plain_line(command, f"bootstrap[{index}]")
@@ -140,14 +163,24 @@ def _validate_config(config: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(app_secrets, dict):
         raise TypeError("app_secrets must map environment names to GitHub secret names")
     for environment, secret in app_secrets.items():
-        if not isinstance(environment, str) or not re.fullmatch(r"[A-Z_][A-Z0-9_]*", environment):
-            raise ValueError("app_secrets environment names must be uppercase shell identifiers")
-        if environment in RESERVED_ENV or environment.startswith(("ACTIONS_", "GITHUB_", "RUNNER_")):
-            raise ValueError(f"app_secrets cannot override reserved environment name {environment}")
+        if not isinstance(environment, str) or not re.fullmatch(
+            r"[A-Z_][A-Z0-9_]*", environment
+        ):
+            raise ValueError(
+                "app_secrets environment names must be uppercase shell identifiers"
+            )
+        if environment in RESERVED_ENV or environment.startswith(
+            ("ACTIONS_", "GITHUB_", "RUNNER_")
+        ):
+            raise ValueError(
+                f"app_secrets cannot override reserved environment name {environment}"
+            )
         if not isinstance(secret, str) or not re.fullmatch(r"[A-Z_][A-Z0-9_]*", secret):
             raise ValueError("app_secrets values must be GitHub secret names")
         if secret in {"ANTHROPIC_API_KEY", "GITHUB_TOKEN", "OPENAI_API_KEY"}:
-            raise ValueError("provider and GitHub credentials cannot be exposed as app secrets")
+            raise ValueError(
+                "provider and GitHub credentials cannot be exposed as app secrets"
+            )
     normalized["app_secrets"] = dict(sorted(app_secrets.items()))
     normalized["provider"] = provider
     normalized["integration_branch"] = branch
@@ -157,8 +190,10 @@ def _validate_config(config: dict[str, Any]) -> dict[str, Any]:
 
 
 def _maintenance_source(templates: Path, maintenance_skill: Path | None) -> Path:
-    source = Path(maintenance_skill) if maintenance_skill else (
-        templates.parent.parent / "maintain-verification-skill"
+    source = (
+        Path(maintenance_skill)
+        if maintenance_skill
+        else (templates.parent.parent / "maintain-verification-skill")
     )
     if source.is_file() and source.name == "SKILL.md":
         source = source.parent
@@ -170,12 +205,16 @@ def _maintenance_source(templates: Path, maintenance_skill: Path | None) -> Path
     return source
 
 
-def _render(config: dict[str, Any], templates: Path, maintenance_skill: Path | None) -> dict[Path, bytes]:
+def _render(
+    config: dict[str, Any], templates: Path, maintenance_skill: Path | None
+) -> dict[Path, bytes]:
     templates = Path(templates)
     workflow = templates / "verification-maintenance.yml"
     prompt = templates / "prompt.md"
     if not workflow.is_file() or not prompt.is_file():
-        raise ValueError("templates must contain verification-maintenance.yml and prompt.md")
+        raise ValueError(
+            "templates must contain verification-maintenance.yml and prompt.md"
+        )
     skill = _maintenance_source(templates, maintenance_skill)
 
     if config["app_secrets"]:
@@ -185,12 +224,11 @@ def _render(config: dict[str, Any], templates: Path, maintenance_skill: Path | N
         )
     else:
         secret_env = "        env: {}\n"
-    workflow_text = workflow.read_text().replace(
-        "%%SCHEDULE%%", json.dumps(config["schedule"])
-    ).replace(
-        "%%INTEGRATION_BRANCH%%", json.dumps(config["integration_branch"])
-    ).replace(
-        "%%APP_SECRET_ENV%%", secret_env.rstrip("\n")
+    workflow_text = (
+        workflow.read_text()
+        .replace("%%SCHEDULE%%", json.dumps(config["schedule"]))
+        .replace("%%INTEGRATION_BRANCH%%", json.dumps(config["integration_branch"]))
+        .replace("%%APP_SECRET_ENV%%", secret_env.rstrip("\n"))
     )
     if "%%" in workflow_text:
         raise ValueError("workflow contains an unresolved template token")
@@ -224,12 +262,14 @@ def _check_destination(root: Path, relative: Path) -> Path:
 def _preview(path: str, previous: bytes | None, content: bytes) -> dict[str, str]:
     before = previous.decode(errors="replace") if previous is not None else ""
     after = content.decode(errors="replace")
-    diff = "".join(difflib.unified_diff(
-        before.splitlines(keepends=True),
-        after.splitlines(keepends=True),
-        fromfile=f"a/{path}" if previous is not None else "/dev/null",
-        tofile=f"b/{path}",
-    ))
+    diff = "".join(
+        difflib.unified_diff(
+            before.splitlines(keepends=True),
+            after.splitlines(keepends=True),
+            fromfile=f"a/{path}" if previous is not None else "/dev/null",
+            tofile=f"b/{path}",
+        )
+    )
     return {"path": path, "content": after, "diff": diff}
 
 
@@ -252,14 +292,18 @@ def install(
         current = current / part
         if current.is_symlink():
             raise ValueError(f"configured target contains a symlink: {current}")
-    if configured_target.exists() and not configured_target.resolve().is_relative_to(root.resolve()):
+    if configured_target.exists() and not configured_target.resolve().is_relative_to(
+        root.resolve()
+    ):
         raise ValueError("configured target leaves the repository")
     rendered = _render(normalized, Path(templates), maintenance_skill)
 
     files: list[dict[str, str]] = []
     conflicts: list[str] = []
     destinations: list[tuple[Path, bytes]] = []
-    for relative, content in sorted(rendered.items(), key=lambda item: item[0].as_posix()):
+    for relative, content in sorted(
+        rendered.items(), key=lambda item: item[0].as_posix()
+    ):
         destination = _check_destination(root, relative)
         previous = destination.read_bytes() if destination.exists() else None
         if previous == content:

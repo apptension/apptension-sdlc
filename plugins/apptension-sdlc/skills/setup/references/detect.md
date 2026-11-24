@@ -22,6 +22,8 @@ Read at step 1. Resolve every row from the repo's own configuration.
 | Board | Human-supplied. Carry over an existing row that already names a board view. A carried-over row naming a project and no view is resolved at the gate like a fresh one. Otherwise `unknown` until a human names the GitHub Project, however many the `board` probe returned: the probe proves the owner has a project, and ties none of them to this repo. Under a Jira tracker the row is absent, and that is correct: Jira status transitions carry the card |
 | Task orchestrator | An existing `### Dev flow bindings` row, carried over verbatim, and nothing else. With no row, `unknown`, and the gate asks. `unknown` means this repo works its issues in live sessions, the ordinary case. See [Task orchestrator](#task-orchestrator) |
 | E2E | See [Verification and E2E](#verification-and-e2e) |
+| Product vision | The vision and conventions discovery in [audit.md](audit.md#vision-and-conventions-discovery): an existing row, else a candidate the human confirms. `unknown` until a file is confirmed or drafted |
+| Code conventions | The same discovery. A confirmed `DESIGN.md` alone covers the UI part only, so the row stays `unknown` until a conventions file is confirmed or drafted |
 
 ## Issue tracker
 

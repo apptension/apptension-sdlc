@@ -23,6 +23,22 @@ The ticket is a GitHub issue or a Jira ticket. **The tracker skill** is
 lives in. If the tracker skill is missing from the session, stop and say
 `apptension-sdlc` has to be installed in this harness.
 
+## The tool
+
+The mechanical reads run `sdlc-tools`, which ships in `tools/sdlc-tools/`
+beside this `SKILL.md`: resolving the tracker, the body hash, and the
+newest `**Scope refined**` comment. When that directory is absent, **stop**
+and say `apptension-sdlc` has to be reinstalled, because the install is broken.
+
+```text
+T=<the directory holding this SKILL.md>/tools/sdlc-tools
+uv run --project "$T" sdlc-tools <command>
+```
+
+`--help` on any command gives its output fields. Exit 1 means `git` or
+`gh` failed and exit 2 is a wrong call: either one stops the operation, with
+the `error:` and `hint:` lines reported.
+
 ## Operations
 
 The caller names the operation, or the scope owner asks by intent ("refine

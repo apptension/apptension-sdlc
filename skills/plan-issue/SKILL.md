@@ -65,6 +65,17 @@ the run before the gate.
 
 ## 5. The design gate
 
+Read the files the bindings rows `Product vision` and `Code conventions`
+list, on every track, micro included. A `<file>#<Heading>` value reads
+that section only. A `CONVENTIONS.md` `Read when you touch` table reads
+only the linked files that match what the ticket touches. The plan follows
+the conventions, reusing the shared components they name, and stays inside
+the vision. A row that is `unknown` or absent, or a path that does not
+exist, gets one line naming `draft-vision-and-conventions`, and the run
+continues. A ticket the vision rules out fails the direct-track criteria,
+so it takes the design track, where
+[design-track.md](references/design-track.md) puts it on the slate.
+
 Check the tracks in this order and take the first whose criteria all hold.
 The default when uncertain is the design track.
 

@@ -8,10 +8,14 @@ comment, a proposed change or a question, or `log-friction` or
 ## Collapse the agent detail
 
 Agent context and Plan handoff comments carry detail a human scrolls past:
-file tables, IDs, a whole spec. Keep line 1, the bold label, visible, and
-collapse the detail under it in a `<details>` block:
+file tables, IDs, a whole spec. Keep the label line, the bold label right
+under the attribution note, visible, and collapse the detail under it in a
+`<details>` block:
 
 ```
+> [!NOTE]
+> 🤖 **<model> responding on behalf of <user>**
+
 **Agent context** — execution detail, not part of the ask.
 
 <details><summary>Files, commands and IDs</summary>
@@ -31,13 +35,21 @@ collapse the detail under it in a `<details>` block:
 | A note on a duplicate issue | The whole comment | Nothing | None |
 
 - `<summary>` holds plain text or `<code>`, since GitHub prints markdown
-  there literally. That is also why the bold label sits on line 1, where
-  readers match it. Name a file as
+  there literally. That is also why the bold label sits on the label line,
+  where readers match it. Name a file as
   `<summary><code>repro_starvation.py</code></summary>`.
 - Leave a blank line after `</summary>` and before `</details>`, so tables
   and code fences inside render.
 - A comment that asks a human or a client a question stays fully visible,
   with no `<details>` anywhere in it.
+
+## Attribute it
+
+Invoke `leave-github-comments` on every comment before it posts, and
+follow it: the attribution note opens the comment, and a labelled comment
+keeps its bold label on the first line after the note. If
+`leave-github-comments` is missing from the session, stop and say
+`apptension-sdlc` has to be installed in this harness.
 
 ## Post it
 
@@ -50,8 +62,8 @@ gh issue comment <N> --repo <owner>/<repo> --body-file <path>
 The command prints the new comment's URL; hand it back.
 
 A design-track Plan handoff over about 65,000 characters, tags included:
-post numbered parts in order. Each part has `**Plan handoff** · part <i>/<n>`
-on line 1 and collapses its own chunk of the track body in its own
+post numbered parts in order. Each part opens with its own attribution
+note, has `**Plan handoff** · part <i>/<n>` on its label line, and collapses its own chunk of the track body in its own
 `<details>`, under its summary text followed by `, part <i> of <n>`. Part 1
 carries the plan summary above its `<details>`.
 

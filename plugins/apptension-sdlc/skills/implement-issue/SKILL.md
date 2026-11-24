@@ -110,7 +110,13 @@ skill carries every skip, announcement and stop. Under `dev-flow`,
 ## 6. Implement
 
 Read the repo's bindings file (`CLAUDE.md` or `AGENTS.md`) before editing
-and follow its rules on generated files, version bumps and layout.
+and follow its rules on generated files, version bumps and layout. When this
+session has not read them yet, also read the files its `Product vision` and
+`Code conventions` rows list. A `<file>#<Heading>` value reads that
+section only. A `CONVENTIONS.md` `Read when you touch` table reads only
+the linked files matching what the change touches. An `unknown` or absent
+row, or a missing path, gets one line naming
+`draft-vision-and-conventions`, and the run continues.
 
 Read a reference when its condition holds:
 
@@ -196,6 +202,20 @@ git merge origin/<integration branch>
 
 Merge, never rebase, and never force-push.
 
+When the change adds an input to a skill (an argument, a binding row, a
+front-matter field, a file the skill reads), **trace** it through each skill
+that consumes it, before any verification command runs. Take one example
+invocation that uses the input and walk it through every step of that skill,
+top to bottom. Note per step how it handles the input: reads it, passes it
+on, or has no use for it. A step that needs the input and ignores it, or
+reads it wrong, is a gap: fix it, then trace again from the top. Write one
+line per step, in the `command → result` shape step 10's **Verification**
+takes:
+
+```
+trace <skill> <input>, step <n>   → reads it | passes it on | no use
+```
+
 Run the bindings' verification commands and read the output. A failure
 goes to `superpowers:systematic-debugging`. **No PR opens on red**, with
 one exception.
@@ -228,11 +248,16 @@ out-of-repository path is a verification problem to resolve, not a skip.
 An absent or `unknown` row: run the commands only. E2E suite authoring stays
 with `apptension-e2e-testing`; live proof reuses existing project tools.
 
+When step 8's gate holds and this step drove the running app in a browser,
+record each clicked path as a recipe per
+[references/recipe.md](references/recipe.md) and hold it for step 8.
+
 When UI files changed, affirm the craft checklist from
 [references/ui-craft.md](references/ui-craft.md) under **Experience**.
 
 Done when every command is green and its output read, or its only red
-meets the environment-caused bar above.
+meets the environment-caused bar above, and every new skill input's trace
+has a note for each consuming step and no open gap.
 
 ## 8. E2E tests
 
@@ -269,10 +294,12 @@ tests — skipped, `testDir` outside the repository" on the PR body's
 Once per issue, before anything else in this step, ask:
 
 > This issue has E2E set up (`<spec dir>`) and isn't on the micro track.
-> Write end-to-end tests for it? (yes / no — enter accepts no)
+> Write end-to-end tests for it? (yes / no, default no)
 
-`no` skips the rest of the step and writes nothing; record "E2E tests —
-skipped, human declined" on the PR body's **Left undone** line. `yes`: read
+`no` skips the rest of the step, discards step 7's recipes and writes
+nothing; record "E2E tests — skipped, human declined" on the PR body's
+**Left undone** line. `yes`: deliver step 7's recipes per
+[references/recipe.md](references/recipe.md), then read
 [references/e2e.md](references/e2e.md) and follow it.
 
 Done when the step is skipped, declined, or `e2e.md` reaches its end.
@@ -284,13 +311,33 @@ Commits, one logical change per commit:
 
 ```bash
 git commit -m "feat(scope): what changed"
+```
+
+When `git status` shows nothing to commit, skip the commit. The subject is
+pure Conventional Commits on any tracker; the ticket reference lives in
+the PR body.
+
+### Pre-PR review
+
+Runs once on the design and direct tracks, after step 7's verification bar
+is met and step 8's additions are committed, and before pushing; micro
+skips it. Read [references/pre-pr-review.md](references/pre-pr-review.md)
+and run one full-diff review of `git diff origin/<integration branch>...HEAD`,
+layering `REVIEW.md` at the repo root when present. Verify every finding
+before acting on it, fix confirmed blockers and their same-class siblings
+test-first, commit, re-run step 7's verification commands (and any step 8
+E2E specs when behaviour or specs changed), and carry confirmed non-blocking
+findings into step 10's `Left undone`.
+
+Then push the branch:
+
+```bash
 git push -u origin HEAD
 ```
 
-When `git status` shows nothing to commit, run the push alone.
-
-The subject is pure Conventional Commits on any tracker; the ticket reference
-lives in the PR body. Done when the branch is pushed.
+Done when any step 8 additions are committed, on the design and direct
+tracks the pre-PR review has completed with every confirmed blocker fixed,
+committed and re-verified, and the branch is pushed.
 
 ## 10. Draft PR, then board to In review
 
@@ -307,7 +354,7 @@ git merge origin/<integration branch>
 |---|---|
 | `Already up to date` | Pass |
 | Clean merge commit | Rerun step 7 on the merged tree, push, go on |
-| Conflict | No draft PR while it stands. Resolve all, commit the merge, rerun step 7, push, go on |
+| Conflict | No draft PR while it stands. Resolve all, commit the merge, rerun step 7 (and any step 8 E2E specs that ran when conflict resolution changed behaviour or specs), run step 9's pre-PR review on the design and direct tracks, push, go on |
 | Conflict you cannot resolve | `git merge --abort`, report the conflicting paths, stop and ask |
 
 Merge, never rebase, and never force-push.
@@ -323,12 +370,12 @@ Found along the way, none of it filed:
      passes milliseconds.
   2. `docs/setup.md:12` — names a `make seed` target the Makefile lacks.
 
-File any of these? (numbers to file, enter for none)
+File any of these? (numbers to file, or none)
 ```
 
 A picked number starts drafting: write the finding up in full (title,
 body, label) and put it before the human per `issue-authoring`'s gate, a
-second yes. An empty answer files nothing. Skipped findings go into Left
+second yes. An answer of `none` files nothing. Skipped findings go into Left
 undone as collected. Approved ones are filed now, before the PR exists, and
 noted next to Left undone once it opens.
 
@@ -344,7 +391,7 @@ carry every field below, whatever the structure's source:
 | Product decisions | Every line of the plan's **Product decisions** list, as `question → answer`, one line each, so the scope owner sees what was decided at the design gate. "None" when the plan has none |
 | Experience | UI changes: states, imagery (or no-art), motion/a11y notes, 360×640 / theme checks. Otherwise "N/A — no user-facing UI" |
 | Verification | `command → result` lines, no prose, per `superpowers:verification-before-completion` where available. An environment-caused red from step 7 adds the failure count of each full run, each failure set's rerun result, and the environmental signal |
-| Left undone | Deferred or out-of-scope work, every deferred minor step 6 kept, every step 6 finding the human did not file, and a `Filed:` line per approved one (`#N` under GitHub, the full ticket URL under Jira), or "Nothing" |
+| Left undone | Deferred or out-of-scope work, every deferred minor step 6 kept, every confirmed non-blocking finding step 9's pre-PR review deferred, every step 6 finding the human did not file, and a `Filed:` line per approved one (`#N` under GitHub, the full ticket URL under Jira), or "Nothing" |
 
 The title stays pure Conventional Commits, with no ticket key. Write the
 prose by `issue-authoring`'s Style rules (active voice, one name per thing,

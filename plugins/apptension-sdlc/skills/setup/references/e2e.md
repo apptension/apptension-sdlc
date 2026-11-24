@@ -24,10 +24,10 @@ names the keys to fill.
 ```
 Scaffold is in place at `<spec dir>`. Run `discover` to propose smoke
 tests for this app's user paths? It reads the app's code and boots the
-app, roughly ten minutes. (yes / no, enter accepts no)
+app, roughly ten minutes. (yes / no, default no)
 ```
 
-Enter accepts `no`. The gate releases writes the human has just read in
+The default is `no`. The gate releases writes the human has just read in
 full; this releases a ten-minute run whose output nobody can see yet, so
 not deciding spends nothing. A decline keeps the scaffold, and `discover`
 reads the app fresh whenever it is next asked.

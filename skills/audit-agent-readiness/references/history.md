@@ -59,7 +59,7 @@ before reading any of them:
 
 > Past agent sessions in this repo show where agents went wrong. Read the
 > session transcripts this machine keeps for it? I quote no secret from
-> them, and cite each one by file and date. (yes / no, enter accepts no)
+> them, and cite each one by file and date. (yes / no, default no)
 
 A no names the source under **Not run**, as declined. On a yes, read the
 transcripts whose working directory is this repo or one of its worktrees:

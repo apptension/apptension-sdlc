@@ -38,7 +38,7 @@ environment it reads. Then:
 
 > `npm run build` runs `prisma migrate deploy` against `DATABASE_URL`,
 > which points at `db.example.internal`, not this machine. Run it for the
-> probe? (yes / no, enter accepts no)
+> probe? (yes / no, default no)
 
 A no marks the probe `not run`, with the command and the reason. The command
 is still evidence: a routine command with side effects on shared state is an

@@ -1,6 +1,6 @@
 {
   "name": "apptension-e2e-testing",
-  "version": "0.13.14",
+  "version": "0.13.15",
   "description": "Apptension E2E testing — generates Playwright end-to-end test specs from a ticket's description, its diff, and its unit tests — plus a testing-guide section when the ticket carries one — then verifies they run.",
   "author": {
     "name": "Apptension"

@@ -134,28 +134,45 @@ returns. Once, not per branch. The check's stop, a harness that cannot list
 its own skills, is the one stop here: absent and unreadable are not the
 same thing, and guessing would downgrade a session that has the full track.
 
+**The tool.** Every read of the pull request runs `sdlc-tools`, which ships
+in `tools/sdlc-tools/` beside this `SKILL.md`. When that directory is
+absent, **stop** and say `apptension-sdlc` has to be reinstalled, because
+the install is broken.
+
+```text
+T=<the directory holding this SKILL.md>/tools/sdlc-tools
+uv run --project "$T" sdlc-tools pr status <N>
+```
+
+One run is one **poll**: mergeability, CI, every review thread, the
+automated review rounds, and whether the pull request is settled, read on
+one head. `uv run --project "$T" sdlc-tools pr status --help` gives every
+output field and the rules behind it. Exit 1 means `gh` failed: the error
+handling below covers it. Exit 2 is a wrong call: report its `error:` and
+`hint:` lines.
+
 **State**, kept in-session only, never persisted to disk: last-seen
 mergeability; last-seen CI conclusion per check name; the inline review
 threads this session has already answered; each section the human ruled
 on, with the answer.
 
-**Mechanism.** Whatever the agent's harness offers for "do something
+**Mechanism.** A harness that watches pull requests itself, such as
+Auto-fix in the Claude Code desktop app, drives the loop with its events,
+per [A harness monitor drives the loop](#a-harness-monitor-drives-the-loop).
+Every other harness polls, with whatever it offers for "do something
 periodically without blocking the human" — a background loop that waits
 and re-checks, a dynamic wake-up scheduler, or equivalent. Not
 prescribed, since it varies by harness; the requirement is periodic,
 non-blocking, and bounded by the stop conditions below.
 
-**Cadence.** Every 2–5 minutes, not tighter — CI runs take longer than
-that, and polling faster only burns API calls without new information.
+**Cadence.** When polling, every 2–5 minutes, not tighter — CI runs take
+longer than that, and polling faster only burns API calls without new
+information.
 
-**Mergeability watch.** Read it first on every poll, before the checks.
-A conflicted pull request gets no CI at all, so a loop that reads only
-check status sees nothing running and waits for a run that will never
+**Mergeability watch.** Act on `mergeable` first on every poll, before the
+checks. A conflicted pull request gets no CI at all, so a loop that reads
+only check status sees nothing running and waits for a run that will never
 start.
-
-```bash
-gh pr view <N> --json mergeable,mergeStateStatus
-```
 
 - `MERGEABLE` → go on to the CI watch.
 - `UNKNOWN` → GitHub is still computing, so it is not a conflict. Go on
@@ -184,72 +201,23 @@ gh pr view <N> --json mergeable,mergeStateStatus
   stop and ask. A half-merged tree left behind is the one state a resumed
   loop cannot re-derive from the pull request.
 
-**CI watch.** Poll check status on this cadence.
-- All green → stays quiet, keeps watching (a later push restarts CI).
-  Green requires check runs on the current head, every one passed. A
-  head with no check runs at all is how a conflicted pull request
-  reads, so report it, unless the bindings record `CI provider` as
-  `none`: a human confirmed at `setup` that no CI runs, so a head with no
-  checks is green. `unknown` is no such confirmation, and a head with no
-  checks there is reported like any other.
-  While the head's CI run is going, `Automated Code Review` can be
-  absent or queued beside green CI checks. Read that as pending, never
-  green.
+**CI watch.** Act on `ci` from the same poll. `ci.state` reads `green`,
+`pending`, `red` or `none`, and `ci.failing` lists the pull request's own
+red checks, which the red branches below handle.
+- `ci.state` `green` → stays quiet, keeps watching (a later push restarts
+  CI). `pending` covers an `Automated Code Review` check that is absent or
+  queued beside green CI checks.
   Once no further review round can arrive, green stops meaning "wait"
   and the loop hands off instead — see
   [Running out of work is a handoff](#running-out-of-work-is-a-handoff).
-- A red check that also failed on the integration branch's latest commit
-  → an **inherited failure**. The pull request did not cause it and cannot
-  fix it, so the loop leaves it alone, counts CI green without it, and names
-  it at the handoff. A check's identity is its workflow file and its check
-  name together, since two workflows can each run a job named `verify`, and
-  two workflow files can carry the same display name. Run this once with
-  `<ref>` as the head commit, from `gh pr view <N> --json headRefOid`, and
-  once with `<ref>` as the integration branch:
-
-  ```bash
-  gh api graphql -F owner=<owner> -F repo=<repo> -F ref=<ref> -f query='
-  query($owner:String!,$repo:String!,$ref:String!){
-    repository(owner:$owner,name:$repo){ object(expression:$ref){ ... on Commit {
-      checkSuites(first:100){ pageInfo{ hasNextPage }
-        nodes{ workflowRun{ workflow{ resourcePath } }
-          checkRuns(first:100, filterBy:{checkType:ALL}){
-            pageInfo{ hasNextPage }
-            nodes{ name conclusion } } } } } } } }' \
-    --jq '.data.repository.object.checkSuites
-      | (if .pageInfo.hasNextPage
-           or any(.nodes[]; .checkRuns.pageInfo.hasNextPage)
-         then "TRUNCATED" else empty end),
-        (.nodes[] | (.workflowRun.workflow.resourcePath // "") as $w
-         | .checkRuns.nodes[]
-         | "\($w)\t\(.name)\t\(.conclusion)")'
-  ```
-
-  A `TRUNCATED` line means a connection held more than one page, so the
-  list is incomplete. Then no check is inherited on this poll: the red
-  checks keep blocking the handoff, and the loop tells the human the list
-  was cut off.
-
-  Each line is one check run: its workflow file, its name and its
-  conclusion. A red check is inherited when its workflow file and name
-  appear on both lists with `FAILURE`, `TIMED_OUT` or `STARTUP_FAILURE`.
-  These are never inherited, because the pair cannot vouch for the
-  failure's cause:
-
-  - an empty workflow: a GitHub App posted the check outside Actions, and
-    two Apps can post checks with the same name;
-  - a pair that appears more than once on either list: one workflow can
-    run several jobs under one display name, and a rerun adds a second run
-    of the same job. The query lists every run so both show;
-  - a workflow file the pull request changes, whose failure on the head
-    can come from that change. The path
-    `/<owner>/<repo>/actions/workflows/<file>` names
-    `.github/workflows/<file>`; compare it against
-    `gh api --paginate "repos/<owner>/<repo>/pulls/<N>/files" --jq '.[].filename'`,
-    which pages through the whole list.
-
-  A check that is missing there, still running there, or passed there is
-  the pull request's own failure, and the branches below handle it.
+- `ci.state` `none` → the head has no check runs at all, which is how a
+  conflicted pull request reads. Report it. A repo whose bindings record
+  `CI provider` as `none` reads green here, since a human confirmed at
+  `setup` that no CI runs.
+- Each entry in `ci.inherited` → an **inherited failure**: the same check
+  failed on the integration branch's latest commit. The pull request did
+  not cause it and cannot fix it, so the loop leaves it alone and names it
+  at the handoff. `ci.state` already counts it as passed.
 - A red check whose every failure sits in files the branch does not touch
   → read the integration branch's log for those files before reproducing
   anything. The base may already hold the fix:
@@ -302,38 +270,20 @@ gh pr view <N> --json mergeable,mergeStateStatus
   A docs check that exits 0 with a warning and no verdict, on a pull
   request that edits the check's own workflow, is green.
 
-**Review watch.** Poll on the same cadence through the `Review-comment
-query` binding. It returns the whole round: the review bodies, their
-inline comments, and each thread's `isResolved`.
-- **Only submitted reviews count.** Read each comment's own
-  `pullRequestReview.state` and process it only when that state is a
-  submitted one — `COMMENTED`, `APPROVED`, `CHANGES_REQUESTED`. Name the
-  states that qualify rather than the ones that do not: `pullRequestReview`
-  is nullable, so a deny-list on `PENDING` lets a null state through as
-  live feedback, and a state GitHub adds later would arrive pre-approved.
-  A comment whose state is `PENDING` belongs to a draft nobody has sent;
-  one with no state at all is a case to surface rather than guess at.
-  Read the state off the comment rather than looking its id up in the
-  `reviews` list, which is a bounded window and will not hold every
-  review on a long-lived PR. GitHub shows an
-  unsubmitted draft to its author alone, so it stays invisible to the
-  loop until the loop's own token is that author — then half-written
-  findings read as live feedback, and the loop answers a comment its
-  reviewer has not decided to send. That is the one reason the query
-  selects `state`; a loop that reads the field for nothing may as well
-  not request it.
+**Review watch.** Act on `threads` from the same poll: every inline
+thread, resolved ones included, with every comment, its author and its
+review state, and whether it is `answered`.
+- **Only submitted reviews count.** `pr status` reads a comment only when
+  its review was submitted, so an unsent draft never reads as live
+  feedback. `threads.unknownState` lists each comment with no review state
+  at all: surface it to the human rather than guess at it.
 - **The body is a summary; the inline comments are the findings.** A body
   that summarises CI, or that names no findings, proves nothing about the
   round. A review opening "CI completed successfully" can still carry an
   inline comment on a correctness bug in a file the body never names. A
-  round is clean only when no inline thread is waiting on an answer.
-  Not "no inline comments at all": a thread the loop has answered stays
-  unresolved until a later round confirms it, so it comes back in every
-  poll in between, and a loop testing the raw comment set would never
-  see a clean round again after its first finding. The two filters cover
-  different windows and both are needed — resolution retires a thread
-  for good once the reviewer agrees, and the answered set carries it
-  through the gap before that.
+  round is clean only when `threads.unanswered` is empty. A thread the
+  loop has answered stays unresolved until a later round confirms it, so
+  it comes back in every poll in between, with `answered` true.
 - **Every reviewer counts, not only the automated one.** A human's
   inline finding on this PR gets the same triage as the bot's; the
   trusted publisher's identity decides the round cap and the aggregate
@@ -341,8 +291,7 @@ inline comments, and each thread's `isResolved`.
   took the trouble to review is the worse failure, and
   `receiving-code-review` already separates a partner's feedback from an
   external reviewer's.
-- Every unresolved thread this session has not answered is the round's
-  feedback → `superpowers:receiving-code-review` to triage. Its
+- Every thread in `threads.unanswered` is the round's feedback → `superpowers:receiving-code-review` to triage. Its
   existing rigor applies unchanged, so it may push back rather than
   blindly implement a suggestion. Under reduced mode, keep that rigor by
   hand: judge each finding on its merits, answer a wrong one with the
@@ -372,22 +321,28 @@ inline comments, and each thread's `isResolved`.
   reply. A commit without an inline reply does not count as addressed.
   A PR conversation comment is not a substitute.
 
+  Invoke `leave-github-comments` on every reply and every conversation
+  comment the loop posts, and follow it: the attribution note opens the
+  body. The reply below carries it.
+
   ```bash
   gh api --method POST \
     repos/<owner>/<repo>/pulls/<N>/comments/<comment_id>/replies \
-    -f body='Fixed in <sha>.'
+    -f body='> [!NOTE]
+  > 🤖 **<model> responding on behalf of <user>**
+
+  Fixed in <sha>.'
   ```
 
-  `<comment_id>` is the inline comment's `id` from the Review-comment
-  query (the thread root's `databaseId`), not the review id.
+  `<comment_id>` is the thread's `id` in `pr status`, its root comment's
+  id, not the review id.
 
-  A thread is answered once a reply from the pull request's own side sits
+  A thread is answered once a reply from the pull request's author sits
   after the reviewer's last comment in it, and that ordering is also how
   the loop tells its handled threads from its open ones. **Own side, not
   own session.** GitHub stores who wrote a comment, never which session
   did, so a resumed loop can separate the reviewer from the authoring
-  account and nothing finer. Scoping the test any tighter would ask the
-  pull request for a fact it does not hold. **A commit alone answers
+  account and nothing finer. **A commit alone answers
   nothing**, because git carries no link from a commit to a thread: any
   push after the round sits after every reviewer comment, so a rule that
   accepted a commit would mark all open threads answered at once, even
@@ -432,6 +387,45 @@ inline comments, and each thread's `isResolved`.
   `git diff --cached` before each commit to confirm the group is what is
   staged, and `git status` after the last one to confirm nothing was
   left behind.
+
+### A harness monitor drives the loop
+
+A **harness monitor** is a harness feature that watches the pull request
+and wakes the session with an event when something on it needs attention.
+Auto-fix in the Claude Code desktop app is one: it wakes the session on a
+red check, a merge conflict and a new review. Where the harness offers a
+monitor for this pull request, the loop runs on it:
+
+1. At the trigger, turn the monitor on for the pull request this session
+   opened. The harness may ask the human to approve. Done when the harness
+   reports it on, or the human declined.
+2. On each event, run one poll, `pr status`, and act on it through the
+   mergeability, CI and review watches, in that order. An event names only
+   what woke it, and a second change can land beside it.
+3. Act as the watches say. Where the event's text asks for a step this
+   skill rules on, such as resolving a thread, the skill's rule holds.
+4. Run `pr status` again after step 3's last write, and read `settled`
+   on that one poll; see
+   [Running out of work is a handoff](#running-out-of-work-is-a-handoff). A thread reply answers
+   that thread without a push, and no event follows it, so the read from
+   step 2 is stale once step 3 writes. Settled is the handoff, and under
+   `dev-flow` it runs `log-friction`. Unsettled, end the turn: the next
+   event resumes the loop.
+
+Events alone drive the loop: it schedules no poll and no wake-up of its
+own. A settled pull request sends no event of its own. In a repo whose
+automated reviewer posts a review after each CI run, that review's event,
+a summary with no inline thread included, is the wake-up that reads the
+pull request settled. Where nothing posts after CI, a green run wakes
+nothing: a turn that ends unsettled, waiting only on CI, says once that
+the monitor reports no green run, and the handoff runs at the next event
+or on the human's word.
+
+The monitor stays on after the handoff. A later event, such as a human's
+review, is new work for the loop, and `log-friction` has already run.
+
+A harness with no monitor, a monitor the human declines, and a pull
+request the harness will not watch all take the polling loop.
 
 ### Fix a finding's class
 
@@ -532,10 +526,10 @@ without that cache re-derives rather than gives up:
 
 | What the cache held | Where it is re-derived from |
 |---|---|
-| Last-seen conclusion per check | The current check-run conclusions on the head commit |
-| Which threads are answered | The unresolved inline threads carrying a reply from the authoring side after the reviewer's last comment. Every other unresolved thread is still open, and a thread whose last comment is the reviewer's is the case to re-triage |
+| Last-seen conclusion per check | `ci.checks` in a fresh `pr status` |
+| Which threads are answered | `answered` on each thread in a fresh `pr status`. A thread in `threads.unanswered` is still open, and is the case to re-triage |
 | What has already been fixed | The commits on the branch since the PR opened, and their messages |
-| Which sections the human ruled on | Two reads the `Review-comment query` leaves out: `gh pr view <N> --json body` and `gh api --paginate repos/<owner>/<repo>/issues/<N>/comments`, which pages through every conversation comment. Defer: the body's `Left undone` lines that name a section. Harden: a comment from the authoring side reading `<section>: keep hardening` |
+| Which sections the human ruled on | Two reads `pr status` leaves out: `gh pr view <N> --json body` and `gh api --paginate repos/<owner>/<repo>/issues/<N>/comments`, which pages through every conversation comment. Defer: the body's `Left undone` lines that name a section. Harden: a comment from the authoring side whose label line, the first line after any leading `> [!NOTE]` attribution note, reads `<section>: keep hardening` |
 
 So a loop **re-diagnoses before it acts**: read the PR's current state, decide
 what it is, and only then choose a branch. Never assume the state that was true
@@ -649,7 +643,8 @@ at a merge, whichever comes first. On a merge it runs before
 ### Running out of work is a handoff
 
 The pull request is **settled**, and the loop has nothing left to do, when
-four things hold on the current head:
+four things hold on the current head. `pr status` prints `settled: true`
+when they all do, and `waitingOn` names each one that does not:
 
 1. Mergeability reads `MERGEABLE`.
 2. CI is green, counting every inherited failure as passed. The CI watch
@@ -662,24 +657,17 @@ nothing.
 
 **Read all four on one poll.** The base branch moves without a push to this
 one, so a head whose checks went green an hour ago can conflict now, with
-those checks still green.
+those checks still green. `pr status` reads them together.
 
-**No round can arrive** when any one of these holds:
+**No round can arrive** when any one of these holds. `signals` lists each
+one that does:
 
-| Signal | How to read it |
+| Signal | Holds when |
 |---|---|
-| The newest automated review is on the head commit | The command below prints `true`. A repeat review of an unchanged head is suppressed, so the next round needs a push |
-| The automated round cap is exhausted | The count of completed `github-actions[bot]` reviews reaches `AUTOMATED_REVIEW_ROUNDS`, or 3 where the variable is unset. A repo may have raised it, so read the variable |
-| The bindings record a `Manual review trigger` | A round starts only on that comment, and only the human approves posting it |
-| The bindings record `Automated reviewer` as `unknown`, and no `Manual review trigger` | `setup` writes `unknown` when it confirms no automated-review workflow, so no automated review arrives |
-
-```bash
-gh pr view <N> --json headRefOid,reviews --jq \
-  '.headRefOid == ([.reviews[] | select(.author.login | test("^github-actions(\\[bot\\])?$"))] | last | .commit.oid)'
-```
-
-`gh pr view` reads the bot as `github-actions` and the REST API as
-`github-actions[bot]`, so the filter takes both.
+| `review-on-head` | A submitted `github-actions[bot]` review is on the head commit. The review workflow suppresses a repeat review of an unchanged head, so the next round needs a push |
+| `cap-exhausted` | The count of submitted `github-actions[bot]` reviews reaches `AUTOMATED_REVIEW_ROUNDS`, or 3 where the variable is unset |
+| `manual-trigger` | The bindings record a `Manual review trigger`. A round starts only on that comment, and only the human approves posting it |
+| `no-automated-reviewer` | The bindings record `Automated reviewer` as `unknown`, and no `Manual review trigger`. `setup` writes `unknown` when it confirms no automated-review workflow |
 
 An exhausted cap and a review already on the head both look like a healthy
 green. Nothing turns red, and nothing announces that the automated pass is
@@ -698,15 +686,15 @@ with one question instead:
 > Post `<the row's comment>` to start another review round? (yes / no)
 
 On yes, post the comment with `gh pr comment <N> --body '<comment>'` and
-resume watching. The posted trigger is **outstanding** until the account
-the row names submits a review after that comment. A review from anyone
-else in the meantime, a human or another bot, leaves it outstanding: the
-reviewer the comment started has not answered yet. A row that names no
-account leaves the trigger outstanding until the human says the round
-arrived. While it is outstanding, no signal
-holds: the previous review still sits on the unchanged head, so the
-review-on-head signal would hand off before the requested round lands. On
-no, the loop stops.
+resume watching. The trigger is a bot command, so it goes out exactly as
+the row gives it, with no attribution note. The posted trigger is
+**outstanding** until the account the row names submits a review after
+that comment, and `manualTrigger.outstanding` reads it: a review from
+anyone else leaves it outstanding. `null` there means the row names no
+account, so the trigger stays outstanding until the human says the round
+arrived. While it is outstanding, `signals` is empty: the previous review
+still sits on the unchanged head, so the review-on-head signal would hand
+off before the requested round lands. On no, the loop stops.
 
 Undrafting and merging stay human actions under the non-goals below. The
 handoff is a message, not a state change. It hands the pull request to the one
@@ -738,55 +726,7 @@ Force-push is never the way through; a conflict the loop cannot resolve
 
 | Binding | This repo's value |
 |---|---|
-| Mergeability query | `gh pr view <N> --json mergeable,mergeStateStatus` |
-| CI-status query | `gh pr checks <N>` |
-| Review-comment query | The `gh api graphql` call below this table: review bodies, their inline threads, `isResolved`, and each comment's review id |
+| Pull request poll | `sdlc-tools pr status <N>`, from this skill's `tools/sdlc-tools/` |
 | Automated reviewer | Whatever the repo's `Automated reviewer` binding records, which `setup` writes and `code-review-setup` configures. The loop reads it to report what reviewed a round, never to choose a code path |
 | Manual review trigger | Optional. The comment that starts a review round in a repo whose reviewer runs only on request, posted only on the human's OK, and the account whose review answers it. The handoff reads it; an absent row leaves the other signals |
 | Interactive review skill | `apptension-review:code-review` |
-
-### The `Review-comment query` call
-
-One GraphQL call for a round, so the loop copies this instead of
-pairing two REST endpoints that carry no resolution flag between them:
-
-```bash
-gh api graphql -F owner=<owner> -F repo=<repo> -F number=<N> -f query='
-query($owner:String!,$repo:String!,$number:Int!){
-  repository(owner:$owner,name:$repo){ pullRequest(number:$number){
-    reviews(last:10){ nodes{ databaseId state body } }
-    reviewThreads(first:100){ pageInfo{ hasNextPage endCursor }
-      nodes{ isResolved isOutdated path line
-        comments(first:20){ pageInfo{ hasNextPage endCursor }
-          nodes{ databaseId author{login} body
-            pullRequestReview{ databaseId state } } } } } } } }'
-```
-
-**Read `pageInfo` before calling a round clean.** Those page sizes are
-caps, not guarantees, so a truncated response looks exactly like a short
-one: an empty inline-comment set means a clean round only when nothing
-was cut off. Where `hasNextPage` is true, request the next page with
-`after: "<endCursor>"` on that connection and judge the round on the
-union. A loop that skips this reads 100 threads on a 120-thread PR and
-declares the 20 it never fetched clean, which is the body-only bug
-wearing a different hat.
-
-`reviews(last:10)` is a window on the most recent bodies and nothing
-else, so **never look a comment's review up in it.** It truncates sooner
-than the round count suggests: `AUTOMATED_REVIEW_ROUNDS` raises the
-automated cap past its default of 3, human reviews land in the same
-connection, and every reply the loop posts is itself recorded as a
-review — so the loop inflates this count by working. The PR that
-introduced this section had 13 reviews and 7 of them were its own
-replies, which is why the state the filter needs travels on each comment
-instead.
-
-The reviews and the threads join on the review id. A comment's
-`pullRequestReview.databaseId` is REST's `pull_request_review_id`, and a
-thread's first comment `databaseId` is REST's comment id, so a finding
-read here is the same object either API returns. Read `isResolved`, not
-`isOutdated`. Outdated only means the diff moved under the thread, not
-that anyone handled the finding.
-
-Reply on a thread with the command in Review watch, using the thread
-root's `databaseId` as `<comment_id>`.

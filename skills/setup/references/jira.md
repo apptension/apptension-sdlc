@@ -40,19 +40,19 @@ Jira evidence: commit history here has a few keys shaped like GA-12, not
 enough of them to confidently call this repo Jira-tracked over GitHub. Is
 this repo actually tracked in Jira? Answering yes asks the two questions
 below; answering no leaves Issue tracker as GitHub-tracked and skips them.
-(yes / no, enter accepts no)
+(yes / no, default no)
 Jira site: this repo's Issue tracker is Jira (commit history says so
 confidently, an existing binding already does, or the answer above just
 confirmed it) but no site is recorded yet. Every Jira call this flow
 makes is scoped to one site, and a call scoped to the wrong one reads or
 moves a ticket in another company's Jira. Name the site,
 your-company.atlassian.net, or your own custom domain if the Cloud instance
-has one, or press enter to leave it unknown.
+has one, or answer `unknown`, the default.
 Jira project keys: commit history names ABC in 40 references and XYZ in
 12. Which projects does this repo take tickets from? A ticket from a
 project left out stops and asks for confirmation each time. List them
-with the default project first, for issues filed from here. (enter
-accepts ABC alone)
+with the default project first, for issues filed from here. (default
+ABC alone)
 Tracker statuses: Jira status names are the project's own, so this flow
 cannot guess them. Name the status this workflow puts started work into,
 and the one it puts work up for review into. "In Progress and Code
@@ -60,7 +60,7 @@ Review" is a complete answer. If review lives in the pull request and
 there is no review status, say none for the second one. Optionally, name
 the status a planned ticket waits in before anyone implements it, such
 as Selected for Development, and the status a ticket waits in while a
-product question is open, such as Backlog. Press enter to leave the row
+product question is open, such as Backlog. Answer `unknown`, the default, to leave the row
 unknown.
 ```
 
@@ -117,7 +117,7 @@ without each teammate answering a prompt. Both go into the working tree
 uncommitted alongside the table, and a teammate who lands them needs one
 credential file of their own and installs nothing. The question becomes
 `Write the CLAUDE.md table and the .mcp.json server entry? (yes / no,
-enter accepts yes)`.
+default yes)`.
 
 Where step 4 composed no file, the prompt keeps its one effect and
 promises nothing about `.mcp.json`. Say which case it was on the findings

@@ -31,7 +31,9 @@ Detail for an automated reviewer (rejected alternatives and why, gate
 criteria checked, a file the diff buries) goes in a PR comment:
 
 - Optional; only for real detail beyond the body. No length limit, no
-  ASD-STE rule. Start it with a bolded `**Agent context**` line.
+  ASD-STE rule. Invoke `leave-github-comments` before posting it and follow
+  it: the attribution note, then a blank line, then a bolded
+  `**Agent context**` line.
 - Decide before `gh pr create`. A body this comment will follow carries
   `<!-- agent-context -->` on its own line, which holds the review up to 5
   minutes for the comment.
@@ -40,6 +42,9 @@ criteria checked, a file the diff buries) goes in a PR comment:
 
 ```bash
 gh pr comment <N> --body "$(cat <<'EOF'
+> [!NOTE]
+> 🤖 **<model> responding on behalf of <user>**
+
 **Agent context** — execution detail, not part of the description.
 
 <rejected alternatives, gate criteria checked, buried file paths>

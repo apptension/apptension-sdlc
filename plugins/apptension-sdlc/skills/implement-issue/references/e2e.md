@@ -5,7 +5,7 @@ Read at step 8 when its gate holds and the human answered `yes`.
 ## 1. Generate
 
 Invoke the `apptension-e2e-testing` plugin's `generate` skill with the
-issue reference. It judges which behaviours need a browser, drafts the plan
+issue reference and every recipe step 7 recorded, inline. It judges which behaviours need a browser, drafts the plan
 for the human's approval, writes the specs and runs them.
 
 `generate` diffs against the default branch. On a git-flow repo that diff

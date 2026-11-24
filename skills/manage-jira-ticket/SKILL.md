@@ -40,7 +40,7 @@ reference ends on its own completion criterion.
 
 | Operation | Called when | Read |
 |---|---|---|
-| Read the ticket | `run-preflight` reads a ticket at its step 3, or `refine-scope` reads one | [references/read-the-ticket.md](references/read-the-ticket.md) |
+| Read the ticket | `run-preflight` reads a ticket at its step 4, or `refine-scope` reads one | [references/read-the-ticket.md](references/read-the-ticket.md) |
 | Find the plan handoff | A caller needs the ticket's Plan handoff: `plan-issue` under `dev-flow`, a standalone `implement-issue` at step 2, or `refine-scope` settling the ticket's state | [references/find-the-plan-handoff.md](references/find-the-plan-handoff.md) |
 | Post a comment | A standalone `plan-issue` posts its Plan handoff, or `refine-scope` posts a Scope refined comment, a proposed change or a question | [references/post-a-comment.md](references/post-a-comment.md) |
 | Edit the body | `refine-scope` writes the scope owner's approved body | [references/edit-the-body.md](references/edit-the-body.md) |

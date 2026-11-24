@@ -76,7 +76,9 @@ foreign to them.
   question it asks, in the line itself. Name the thing in the repo's own
   terms, and the internal word second or not at all. Print an entry id
   with what it is.
-- **Every question states a default that enter accepts.** An operator who
+- **Every question names the answer a reply that picks nothing gets.** The
+  operator answers in a chat, where an empty message cannot be sent, so the
+  default reads as an answer, as in `(yes / no, default no)`. An operator who
   knows the vocabulary clicks through as fast as without the glosses. A
   gloss lengthens a prompt and never adds a question, an answer or a stop.
 
@@ -103,7 +105,7 @@ giving an agent write access here, are listed for you to raise with them
 instead of filed on their behalf; everything else about the run is
 identical.
 
-(team / solo, enter accepts solo, which files less)
+(team / solo, default solo, which files less)
 ```
 
 Ask it, and infer nothing: not from the remote's owner, push access or
@@ -133,7 +135,7 @@ Audit whether agents can work in this repo safely, before the setup audit?
   suite, the audit runs it three times, once alone and twice side by
   side, so it takes at least that long.
 
-(yes / no, enter accepts no)
+(yes / no, default no)
 ```
 
 On `yes`, invoke `audit-agent-readiness`, saying it runs under `setup`. When
@@ -189,8 +191,8 @@ Run each entry's `detect` probe against the repo and record `present`,
 | `release_age` | Check in [references/release-age.md](references/release-age.md#check) |
 
 Read [references/audit.md](references/audit.md) for the entry flags, the
-`labels` rules, the `release_age` result and the project verification
-discovery.
+`labels` rules, the `release_age` result, the project verification
+discovery and the vision and conventions discovery.
 
 Check the plugins with `check-sdlc-plugins`'s `Check availability`, and
 ask it about `apptension-e2e-testing` as well: that plugin's `present` or
@@ -300,7 +302,9 @@ path an item writes to [the run's file list](#the-runs-file-list).
    label's error.
 5. Run each queued installer in the order asked: `code-review-setup`, then
    `install-task-template`, then Configure in
-   [references/release-age.md](references/release-age.md#configure).
+   [references/release-age.md](references/release-age.md#configure), then
+   `draft-vision-and-conventions`, which also sets its binding rows per
+   [references/installers.md](references/installers.md#draft-vision-and-conventions).
    `install-task-template` is reached only under GitHub Issues. Each
    installer's own gate approves its writes.
 6. When verification maintenance was approved, invoke
@@ -377,7 +381,7 @@ The list holds every path this run wrote, added as each write happens:
 |---|---|
 | Approval items 1 and 7 | The bindings file, `CLAUDE.md` or `AGENTS.md` |
 | Approval item 2 | `.mcp.json` and `.claude/settings.json` |
-| Approval items 5 and 6 | Each path `code-review-setup`, `install-task-template`, release-age Configure and `setup-verification-maintenance` report writing |
+| Approval items 5 and 6 | Each path `code-review-setup`, `install-task-template`, release-age Configure, `draft-vision-and-conventions` and `setup-verification-maintenance` report writing |
 | Approval item 7 | Each path `e2e-setup` and `discover` report writing |
 | The orchestrator | Each file `cezar-setup` reports writing |
 
@@ -423,7 +427,7 @@ Land what this run wrote on a branch with a draft pull request?
 Only these files go into the commit. Anything else in your working tree
 stays as it is. .ai/cezar/config.json stays on this machine: git ignores it.
 
-(yes / no, enter accepts no)
+(yes / no, default no)
 ```
 
 - **files**: every path, one per line, `.mcp.json` included where one was
@@ -447,7 +451,7 @@ stays as it is. .ai/cezar/config.json stays on this machine: git ignores it.
   drops the "that links" clause. When the `Code host` row is not GitHub,
   the line reads `push to origin; the pull request is yours to open`.
 
-Enter accepts `no` here, where the gate accepts `yes`. This answer pushes
+The default is `no` here, where the gate's default is `yes`. This answer pushes
 to a shared remote and opens a pull request others see, so the answer an
 operator reaches by not deciding is the one that changes nothing.
 

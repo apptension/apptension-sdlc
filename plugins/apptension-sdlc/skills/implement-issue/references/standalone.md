@@ -19,7 +19,11 @@ with what stopped it and what the human does next.
   [the promotion stop](#the-promotion-stop).
 - Step 7: a merge conflict you cannot resolve, or red verification after
   debugging.
-- Step 10: a merge conflict you cannot resolve.
+- Step 9: re-verification after debugging a pre-PR review fix that still
+  fails step 7's verification bar.
+- Step 10: a merge conflict you cannot resolve, or re-verification after
+  a step 10 merge or its conflict-resolution pre-PR review fix that still
+  fails step 7's verification bar.
 
 ## Asking nobody, step by step
 

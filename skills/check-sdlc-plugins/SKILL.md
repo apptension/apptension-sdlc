@@ -30,7 +30,7 @@ The caller names the operation.
 
 | Operation | Called when | Returns |
 |---|---|---|
-| [Check availability](#check-availability) | A caller decides its mode: `run-preflight` step 5, `pr-checks` in a fresh session, `setup` step 2, which also asks about `apptension-e2e-testing` | `full`, `reduced`, or a stop. For `apptension-e2e-testing`: `present` or `absent` |
+| [Check availability](#check-availability) | A caller decides its mode: `run-preflight` step 6, `pr-checks` in a fresh session, `setup` step 2, which also asks about `apptension-e2e-testing` | `full`, `reduced`, or a stop. For `apptension-e2e-testing`: `present` or `absent` |
 | [Announce reduced mode](#announce-reduced-mode) | Check availability returned `reduced` | The one message, sent |
 | [Install path for this harness](#install-path-for-this-harness) | A caller hands a human the install step for a plugin it names: the announcement, `setup`'s summary and approval item 7, `cezar-setup`, `pr-checks` in a fresh session | The line for that plugin and the harness in use |
 
@@ -95,6 +95,7 @@ verbatim. Every path works without private marketplace access.
 | Codex | Install `superpowers` from the Apptension marketplace already added, or from `https://github.com/obra/superpowers`, which ships its own `.agents/plugins/` manifest |
 | OpenCode | Add `superpowers@git+https://github.com/obra/superpowers.git` as a separate package in the global or project `opencode.json` |
 | Pi | `pi install git:github.com/obra/superpowers` |
+| Antigravity | Clone `https://github.com/obra/superpowers` and run `agy plugin install /path/to/superpowers` |
 
 OpenCode and Pi install `superpowers` as its own package from obra's repo,
 registered by its own `opencode.json` entry or `pi install`. Never add it
@@ -111,6 +112,7 @@ an error.
 | Codex | Install `apptension-e2e-testing` from the Apptension marketplace already added |
 | OpenCode | Add `"apptension-e2e-testing"` to the `plugins` array of the `apptension.json` selector you already keep, then restart OpenCode |
 | Pi | Add `"apptension-e2e-testing"` to the `plugins` array of the `apptension.json` selector you already keep |
+| Antigravity | Run `agy plugin install /path/to/clone/plugins/apptension-e2e-testing`, or add `"apptension-e2e-testing"` to `include_only` in your `plugins.json` entry |
 
 Once the plugin is installed, run the calling skill again in a new
 session, where its skills are in the listing.

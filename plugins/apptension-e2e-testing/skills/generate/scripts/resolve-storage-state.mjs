@@ -50,10 +50,11 @@ function writeContainedAtomic(targetPath, filePath, contents) {
 // [target path] other than the session workspace can never pick up the
 // workspace's own auth. The logged-in path is pure; the logged-out path writes
 // the fixed empty state into the target so the MCP has a real, in-root file to
-// restore from.
+// restore from. `loggedOut: true` takes the logged-out path even when a saved
+// login exists: a recipe case recorded logged out needs that state.
 export function resolveStorageState(targetPath, options = {}) {
   const authFrom = targetAuthPath(targetPath, options);
-  if (existsSync(authFrom)) {
+  if (!options.loggedOut && existsSync(authFrom)) {
     return { loaded: true, filename: authFrom };
   }
   const filename = writeContainedAtomic(
@@ -70,5 +71,6 @@ if (isMainModule) {
   const targetPath = process.argv[2] ?? '.';
   const index = process.argv.indexOf('--location');
   const location = index !== -1 ? process.argv[index + 1] : undefined;
-  console.log(JSON.stringify(resolveStorageState(targetPath, { location }), null, 2));
+  const loggedOut = process.argv.includes('--logged-out');
+  console.log(JSON.stringify(resolveStorageState(targetPath, { location, loggedOut }), null, 2));
 }

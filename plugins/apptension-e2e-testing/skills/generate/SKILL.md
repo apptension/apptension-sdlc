@@ -1,7 +1,7 @@
 ---
 name: generate
 description: Gather an issue's ticket body, code diff, and unit tests as context, judge which user-facing behaviors need a browser to exercise end to end, then draft a human-approved test plan from those. Takes a ticket reference by shape — a GitHub issue number, a GitHub or Jira URL, a Jira key, or a user path — plus an optional [target path]. Trigger on intent like "which behaviors in issue N need an E2E test", "gather e2e test context for issue N", "draft a test plan for issue N", or "/apptension-e2e-testing:generate".
-argument-hint: "<issue number | URL | JIRA-KEY | user-path> [target path]"
+argument-hint: "<issue number | URL | JIRA-KEY | user-path> [target path] [--recipe <path>]"
 ---
 
 # Generate E2E Tests
@@ -18,9 +18,13 @@ Paths below are relative to this skill's own directory.
 ## Argument by shape
 
 The argument arrives as `$0` (`$ARGUMENTS` holds the full string, including
-any target path). Classify its shape first — nothing else infers it:
+any target path). First take the recipes out of `$ARGUMENTS` and keep them
+for [Recorded recipes](#recorded-recipes): every `--recipe <path>` pair, and
+every inline recipe, from its `**Recipe: <behaviour>**` line through the end
+of its step table. The tokens left, in order, are the ticket reference and the optional target
+path. Classify the ticket reference's shape first — nothing else infers it:
 
-    node scripts/classify-argument.mjs "$0"
+    node scripts/classify-argument.mjs "<ticket reference>"
 
 It prints `{ kind, value, tracker }`. Route on `kind`:
 
@@ -53,6 +57,24 @@ routing, and spec *writing* all work for Jira: pass the Jira key as the
 the same way a GitHub number is passed, and every generated spec carries it
 in its `// issue:<ticket>` provenance line. A Jira ticket is a bug issue when
 its issue type is `Bug`.
+
+### Recorded recipes
+
+A caller may pass recorded recipes beside the ticket reference: inline in
+the invocation, or as a path after `--recipe`, once per file, anywhere in
+the arguments. A file such as a verification skill's feature file
+can hold several. `implement-issue` passes the recipes its verification
+recorded inline.
+
+A recipe is a path an agent already clicked through the running app: a
+`**Recipe: <behaviour>**` line, then its route, viewport and auth state,
+then a table of steps, each with an action, the Playwright locator that
+resolved and what the page showed after it. The ticket reference stays
+required alongside it. A `--recipe` path that is missing or holds no recipe
+is named once, and the run continues without it.
+
+Step 3 matches cases to recipes and step 5 authors a matched case from its
+recipe, snapshotting a page only for a selector the recipe lacks.
 
 ## Steps
 
@@ -437,6 +459,27 @@ that for themselves once those exist.
         _Why E2E: <reason>_
       ```
 
+      **Match each case to a recorded recipe.** When the run received
+      recipes, a case whose behaviour a recipe records takes a
+      `_Recipe: <the recipe's behaviour>_` line under its `_Why E2E:_`
+      line, and its title follows the recipe's steps. Resolve the recipe's
+      `Auth` into an `_Auth:_` line under it, the only identity step 5
+      reads:
+
+      | Recipe `Auth` | `_Auth:_` line |
+      |---|---|
+      | A storage-state file | `_Auth: <that file>_` |
+      | `logged out` | `_Auth: logged out_` |
+      | An account role with a saved file in the suite's `.auth/`, such as `admin` and `.auth/admin.json` | `_Auth: <that file>_` |
+      | An account role with none | `_Auth: <role>, no saved login_` |
+
+      At the approval gate, a `no saved login` line takes the human's pick
+      of an identity the suite can reproduce: a storage-state file in its
+      `.auth/`, `logged out`, or dropping the case. The pick replaces the
+      line as `_Auth: <file>_` or `_Auth: logged out_`. A recipe no case
+      matches is named in the draft, so the human can add its case at the
+      approval gate.
+
       **Give every absence case a control.** A case that asserts a badge,
       a row or an error is absent also passes when its locator matches
       nothing, so on its own it proves nothing. Name the positive check the same spec makes with the same
@@ -712,14 +755,42 @@ that for themselves once those exist.
      is read, never written; the logged-out `logged-out.json` is written
      with the same fixed empty content every run, so two `generate` runs in
      one workspace race only on identical bytes, never on each other's auth.
+   - A case with a `_Recipe:_` line takes its route, viewport, actions,
+     selectors and expected text from that recipe. Its selectors resolved
+     in a live drive already, so a page whose every selector the recipe
+     gives needs no snapshot. A selector the case needs beyond the recipe
+     goes through the snapshot below. Step 7's run proves the recipe still
+     holds: a selector that drifted since it was recorded fails there and
+     goes to triage. A recipe viewport other than the suite's default goes
+     into the spec as `test.use({ viewport })`, in one `test.describe`
+     block per viewport the recipe lists.
+   - The case's `_Auth:_` line sets its identity, in the MCP browser and
+     in the spec. The two sides decide apart: the MCP browser starts in
+     the state `resolve-storage-state.mjs` returned, and the spec starts in
+     the project's `storageState` in the Playwright config, which the
+     `setup` project fills with a login.
+
+     | `_Auth:_` | MCP browser, before this case's first snapshot | Spec |
+     |---|---|---|
+     | A file other than the run's loaded one | `browser_set_storage_state` with it | `test.use({ storageState: '<that file>' })`, unless it is the project's own `storageState` |
+     | The run's loaded file | Nothing | Nothing, unless it differs from the project's `storageState`: then as the row above |
+     | `logged out` | Run `node scripts/resolve-storage-state.mjs <target path> [--location <rel>] --logged-out`, which writes the empty state inside the target and refuses a `.auth` that leads outside it, then `browser_set_storage_state` with the `filename` it prints. Nothing when the run is already logged out | Always `test.use({ storageState: { cookies: [], origins: [] } })` |
+
+     Write a spec's file path relative to the suite's `Location`, the
+     directory Playwright runs from, as the config's own `.auth/user.json`
+     is. Restore the run's own state with `browser_set_storage_state`
+     before the next case.
    - Using the Playwright MCP tools (bundled with this plugin — no
      separate setup needed) against the URL from step 4, verify selectors
      from **one accessibility snapshot per page**, not one navigation per
-     selector. Navigate to a distinct page the batch of cases touches, take
+     selector. A selector a `_Recipe:_` case takes from its recipe is
+     already verified and stays out of this pass, and a page left with no
+     selector to verify gets no snapshot. Navigate to a distinct page the
+     batch of cases touches, take
      a single `browser_snapshot` (it returns that whole page's
      accessibility tree in one call), cache the result, and confirm the
-     selectors for every case that touches that page against the cached
-     snapshot before moving to the next page. Reuse the same snapshot across
+     remaining selectors for every case that touches that page against the
+     cached snapshot before moving to the next page. Reuse the same snapshot across
      all those cases; do not re-navigate or re-snapshot per selector. Prefer
      role and test-id selectors over CSS, per this plugin's baked-in
      defaults.

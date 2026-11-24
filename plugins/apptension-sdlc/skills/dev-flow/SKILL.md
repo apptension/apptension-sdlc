@@ -67,9 +67,9 @@ If `plan-issue`, `implement-issue`, `run-preflight`, `manage-github-issue`,
 3. Invoke `log-friction` once, saying it runs under `dev-flow`, at the
    first of these in the `pr-checks` loop: the loop hands off, or the
    pull request merges. The handoff comes when the pull request is
-   **settled**: one poll reads it `MERGEABLE`, green apart from inherited
-   failures, every inline thread answered, with no automated round able
-   to arrive. `pr-checks`' "Running out of work is a handoff" holds the
+   **settled**: one poll, or one harness monitor event, reads it
+   `MERGEABLE`, green apart from inherited failures, every inline thread
+   answered, with no automated round able to arrive. `pr-checks`' "Running out of work is a handoff" holds the
    signals and the commands. The loop then stops, or, when the human
    approves a `Manual review trigger`, posts it and keeps watching, as
    `pr-checks` says. `log-friction` still runs once, at the first handoff. A

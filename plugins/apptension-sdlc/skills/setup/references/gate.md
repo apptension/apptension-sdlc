@@ -23,21 +23,21 @@ Board: no GitHub Project is tied to this repo. Working an issue through
 this flow moves its card across a board view of that project as work starts
 and goes up for review, so a project named here is a step that happens on
 its own, and one left unknown is a step that is skipped. Name the GitHub
-Project, its owner and its number, or press enter to leave it unknown.
+Project, its owner and its number, or answer `unknown`, the default.
 Stack: no manifest here was recognisable, so setup does not know what this
 repo is built with. Every issue it files is written in those terms (the
 commands your CI would run, the manifest it installs from, the runtime it
 pins), so left unknown, those issues have to ask you for the stack
 instead of proposing something concrete. Name the language, runtime
-version, package manager and framework, or press enter to leave it
-unknown.
+version, package manager and framework, or answer `unknown`, the
+default.
 Branching model: setup could not tell where feature work starts in this
 repo. Nothing here has been merged yet, or what has went to more than one
 branch. Every branch this flow cuts starts from the branch you name here,
 and every pull request it opens is based on it, so left unknown the flow
 has no start point and stops instead of picking one. Name the model and the
 branch feature work starts from and lands on ("GitHub flow, off main" is a
-complete answer), or press enter to leave it unknown.
+complete answer), or answer `unknown`, the default.
 Automated review blocks merge: setup could not read whether an open
 review thread stops a pull request from merging into <branch>, or the row
 says <row value> and the branch rules say <read value>. With yes and an
@@ -45,21 +45,21 @@ automated or comment-triggered reviewer, an implementation fixes small
 deferred minors on its changed lines before the pull request opens, so the
 reviewer has none of those to file. Larger minors stay in Left undone
 either way. With no, or with human review only, every minor stays in Left
-undone. (yes / no, enter leaves it unknown)
+undone. (yes / no, default unknown)
 CI provider: setup found no CI configuration it knows. If CI runs here
 through another provider, name it. If no CI runs on pull requests at all,
 answer `none`: the PR-checks loop then counts a pull request with no checks
-as green. Press enter to leave it unknown.
+as green. Answer `unknown`, the default, to leave it unknown.
 Task orchestrator: do you want to hand issues off to run unattended? A dispatched
 issue is taken to a draft PR without holding your session open, on your own
 subscription, on this machine or a server you own. `cezar` is the orchestrator
 this SDLC supports; `none` leaves every issue worked in a live session, as now.
-(cezar / none, enter accepts none)
+(cezar / none, default none)
 Manual review trigger: no automated review workflow runs here. If a reviewer
 reviews a pull request when someone posts a comment, such as `@codex review`,
 name that comment and the account its reviews come from. The PR-checks loop
 then hands a green pull request to you and asks before it posts the comment
-for another round. Press enter if no reviewer works that way.
+for another round. Answer `none`, the default, if no reviewer works that way.
 ```
 
 An answer replaces the row's value in the table about to print. No answer
@@ -112,14 +112,14 @@ E2E tests: no end-to-end test suite is bound to this repo yet. A yes runs
 e2e-setup after you approve: it proposes a location and layout from this
 repo's own stack and shows them before writing anything. Issues worked
 through this flow can then get browser tests written for them.
-(yes / no, enter accepts yes)
+(yes / no, default yes)
 ```
 
 Apply every change below whose condition holds:
 
 | Condition | Change to the prompt |
 |---|---|
-| The row reads `not adopted` | It opens with "This repo answered no last time." and its last line reads `(yes / no, enter accepts no)` |
+| The row reads `not adopted` | It opens with "This repo answered no last time." and its last line reads `(yes / no, default no)` |
 | The row names a spec dir that no bound suite backs, carried from an earlier run | It opens with "The `E2E` row names `<spec dir>`, but `### E2E bindings` binds no suite there, so issue work skips E2E tests. A yes lets e2e-setup find and bind that suite." |
 | Step 2 found `apptension-e2e-testing` `absent` | The sentence starting "A yes runs e2e-setup" reads "A yes prints how to install the E2E plugin, and a setup run in a new session then sets the suite up." |
 
@@ -171,7 +171,7 @@ Keep only `BOARD_LAYOUT` nodes. A table or roadmap view is not a board.
 Board view: <project title> has more than one board: <view>, <view>,
 and <view>. Which one should this repo use? Cards still move by the
 project's Status field; the view is what a reader of the bindings looks
-at. Name the view, or press enter to leave Board unknown.
+at. Name the view, or answer `unknown`, the default, to leave Board unknown.
 ```
 
 An answer matching a listed view fills the row. Any other answer, none, or
@@ -212,7 +212,7 @@ taken from the branching model above. That directory is git-ignored, so it
 does not arrive with a clone. The file is shown before it is written.
 
 Write the CLAUDE.md table, file these 4, and configure Cezar? (yes /
-drop some / edit a title / no, enter accepts yes)
+drop some / edit a title / no, default yes)
 
   drop some, edit a title: revise the issue list above. Neither touches
   the CLAUDE.md table, which is written exactly as printed, or not at all.
@@ -260,8 +260,8 @@ this repo is not ours: automated-review-workflow (an automated code review
 on every pull request), intake-workflow (labelling and duplicate-checking
 newly opened issues)`.
 
-**Enter accepts `yes`.** Both tables are on screen immediately above a
-question that names its effects in full, so enter is a deliberate answer,
+**The default is `yes`.** Both tables are on screen immediately above a
+question that names its effects in full, so the default is a deliberate answer,
 and the common case is an operator who read the tables and agrees.
 
 **`drop` and `edit` revise the issue table and re-prompt.** An
@@ -292,7 +292,7 @@ with a draft pull request.
 Nothing above gets filed. This repo's tracker is not one setup can file
 into, so the list of gaps is yours to carry over wherever you track work.
 
-Write the CLAUDE.md table? (yes / no, enter accepts yes)
+Write the CLAUDE.md table? (yes / no, default yes)
 ```
 
 Under Jira the prompt also names the server entry, per

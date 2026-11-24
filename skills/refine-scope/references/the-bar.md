@@ -15,7 +15,8 @@ fails that test.
 - Every comment, except the execution detail around the ticket: a
   `**Scope refined**` comment, an `**Agent context**` comment and a
   `**Plan handoff**` comment. Match each bold label anywhere on the
-  comment's first line.
+  comment's label line: its first line, or the first line after a leading
+  `> [!NOTE]` attribution note.
 - For `Dependencies ready`, each ticket this one depends on.
 
 An illustration in the context, such as "tiers (e.g. front row vs back

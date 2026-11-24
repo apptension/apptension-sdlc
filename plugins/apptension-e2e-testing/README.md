@@ -45,12 +45,15 @@ ticket.
   path-traversal component needs. The infix comes from a separate per-case
   `smoke: true` flag that the writer turns into the filename itself. A human
   can still promote an existing granular spec by renaming the file.
-- `/apptension-e2e-testing:generate <issue> [target path]` — gathers a
-  ticket's context, judges which behaviors need a browser to
+- `/apptension-e2e-testing:generate <issue> [target path] [--recipe <path>]`
+  — gathers a ticket's context, judges which behaviors need a browser to
   exercise end to end, drafts a
   human-approved test plan, then boots (or
   attaches to) the target app and writes Playwright spec files with
-  selectors verified live over a bundled Playwright MCP server. It never
+  selectors verified live over a bundled Playwright MCP server. A recorded
+  recipe, a path an agent already clicked through the app, supplies a
+  case's steps and selectors, and a page gets no fresh look when the recipe
+  supplies every selector the case needs there. It never
   overwrites an existing file at the target path — a case whose spec
   already exists there is refused outright, with no flag to force it.
   Finally it runs just that ticket's specs through the repo's own

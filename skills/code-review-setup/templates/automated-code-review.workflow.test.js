@@ -648,3 +648,25 @@ test('review-result passes only on a successful review', () => {
   }
   assert.match(run('cancelled').stderr, /^::error::The review ended 'cancelled'\./m);
 });
+
+// The Agent context marker sits on the comment's label line: its first line,
+// or the first line after a leading `> [!NOTE]` attribution note, which every
+// agent-authored comment starts with.
+test('the Agent context watch finds the marker on the label line, after an attribution note too', () => {
+  const workflow = fs.readFileSync(workflowPath, 'utf8');
+  for (const name of ['claude-review', 'codex-review']) {
+    const programs = job(workflow, name).match(/jq -se '([^']*)'[^\n]*author-comments\.jsonl/);
+    assert.ok(programs, `expected the ${name} Agent context check`);
+    const hasAgentContext = (...bodies) => childProcess.spawnSync('jq', ['-se', programs[1]], {
+      input: bodies.map((body) => JSON.stringify({ body })).join('\n'),
+      encoding: 'utf8',
+    }).status === 0;
+    const note = '> [!NOTE]\n> 🤖 **Claude Opus 5.5 responding on behalf of octocat**\n\n';
+    assert.ok(hasAgentContext('**Agent context** — detail.\n\nmore'), `${name}: a plain marker comment`);
+    assert.ok(hasAgentContext(`${note}**Agent context** — detail.`), `${name}: a marker comment under an attribution note`);
+    assert.ok(hasAgentContext(note.replace(/\n/g, '\r\n') + '**Agent context** — detail.'), `${name}: CRLF line endings`);
+    assert.ok(!hasAgentContext('Thanks.\n**Agent context** further down'), `${name}: a label below the first line`);
+    assert.ok(!hasAgentContext(`${note}Fixed in abc123.\n\n**Agent context** further down`), `${name}: a label below the label line`);
+    assert.ok(!hasAgentContext(), `${name}: no comments`);
+  }
+});

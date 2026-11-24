@@ -5,12 +5,13 @@ person running the session is the scope owner, or speaks for them.
 
 ## 1. Read the ticket
 
-Resolve the tracker by `run-preflight`'s step 2 rules, `Resolve the
-tracker`, Jira site and key checks included: this operation writes to the
-ticket, and a wrong site is another company's Jira. A stop there ends the
-run. Then read the ticket through the tracker skill's `Read the ticket`,
-and settle the ticket's **state**, the first row
-that holds:
+Resolve the tracker with
+`uv run --project "$T" sdlc-tools tracker resolve <ticket reference>`,
+acting on its output as `run-preflight`'s step 2, `Resolve the tracker`,
+says. The command runs the Jira site and key checks: this operation writes
+to the ticket, and a wrong site is another company's Jira. A stop there
+ends the run. Then read the ticket through the tracker skill's `Read the
+ticket`, and settle the ticket's **state**, the first row that holds:
 
 | State | How to tell |
 |---|---|
@@ -19,30 +20,12 @@ that holds:
 | Planned | The tracker skill's `Find the plan handoff` returns one |
 | Open | Anything else |
 
-Jira's read carries the status. Under GitHub, read the board status and the
-pull requests in one call:
+Jira's read carries the status. Under GitHub, the tracker skill's `Read
+the state` returns both: `board.status` is the card's Status on the board
+the bindings' `Board` row names, and `openPullRequests` lists the open pull
+requests that close the ticket.
 
-```bash
-gh api graphql -F o=<owner> -F r=<repo> -F n=<N> -f query='
-  query($o: String!, $r: String!, $n: Int!) { repository(owner: $o, name: $r) {
-    issue(number: $n) {
-      projectItems(first: 100) { pageInfo { hasNextPage endCursor }
-        nodes { project { number owner {
-            ... on Organization { login } ... on User { login } } }
-          fieldValueByName(name: "Status") {
-            ... on ProjectV2ItemFieldSingleSelectValue { name } } } }
-      closedByPullRequestsReferences(first: 100) { pageInfo { hasNextPage endCursor }
-        nodes { number state } } } } }'
-```
-
-- An issue can sit on several projects. Read the status only from the item
-  whose project owner and number match the bindings' `Board` row, and
-  ignore every other project.
-- Where `hasNextPage` is true, fetch the next page with
-  `after: "<endCursor>"` on that connection before deciding.
-- Only a pull request whose `state` is `OPEN` counts.
-
-No `Board` row, no item on that board, or a status the call cannot read:
+A `board.status` of `null`, from no `Board` row or no card on that board:
 the board says nothing, and the table still decides. A closed ticket stays
 Closed. Started then rests on an open pull request, or on the scope owner
 saying someone has started it.

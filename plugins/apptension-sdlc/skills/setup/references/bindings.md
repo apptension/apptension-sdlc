@@ -34,11 +34,13 @@ row's value when the thing it names changes, rather than its label.
 | Board | **<project title>** / <view name>, <owner kind> `<owner>`, project #<number>, view #<view number> |
 | Task orchestrator | <orchestrator>: `<dispatch command>`, config in `<config path>` |
 | E2E | `<spec dir>` \| not adopted \| unknown |
+| Product vision | `<path>`, … \| unknown |
+| Code conventions | `<path>`, … \| unknown |
 ```
 
 ## Reserved labels
 
-The heading and all fifteen row labels are reserved. Consumers match a
+The heading and all seventeen row labels are reserved. Consumers match a
 label verbatim: one looking for `Default branch` and finding `Main branch`
 reads the row as absent. Rows such as `Code host`, `Issue tracker`, `CI
 provider` and `Stack` carry step 1's detection into the written record, so
@@ -54,6 +56,36 @@ for it. See [`Scope refinement`](#scope-refinement).
 Deviations get their own rows (`Issue tracker | Jira, project key ABC,
 site abc.atlassian.net`), so the next reader sees the deviation instead of
 inferring it from a hole.
+
+## `Product vision` and `Code conventions`
+
+Each value is one or more backticked repo-relative paths, comma separated,
+or `unknown` when the repo has none:
+
+    | Product vision | `VISION.md` |
+    | Code conventions | `CONVENTIONS.md`, `DESIGN.md`, `AGENTS.md#Code style` |
+
+A section of another file is written `<file>#<Heading>`. `plan-issue`
+and `implement-issue` each read both files, before planning and before
+editing. Setup resolves both per
+[audit.md](audit.md#vision-and-conventions-discovery).
+
+## `Issue tracker`
+
+`run-preflight` reads this row with a parser, so its value takes one of
+these shapes. Letter case does not matter outside the keys:
+
+| Tracker | Value |
+|---|---|
+| GitHub | `GitHub Issues`, or `GitHub` |
+| Jira, one project | `Jira, project key ABC, site abc.atlassian.net` |
+| Jira, two projects | `Jira, project keys ABC and XYZ, site abc.atlassian.net` |
+| Jira, three or more | `Jira, project keys ABC, DEF and XYZ, site abc.atlassian.net` |
+
+A key is upper-case letters, digits and underscores, starting with a
+letter. The site is
+the host alone, with no `https://`. Any other value stops pre-flight with a
+question that names this row.
 
 ## Several Jira projects
 

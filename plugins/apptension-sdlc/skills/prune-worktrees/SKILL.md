@@ -28,13 +28,14 @@ The one operation. The caller names the checkout to sweep from.
    cd "$MAIN"
    ```
 
-2. Run the sweep. The runtime sits in `tools/prune-worktrees/` beside this
-   `SKILL.md`. The subshell keeps the session in the checkout:
+2. Run the sweep. The runtime is `sdlc-tools`, in `tools/sdlc-tools/`
+   beside this `SKILL.md`. Its `prune-worktrees --help` holds the arguments,
+   output and exit codes:
 
    ```text
-   SKILL_DIR=<the directory holding this SKILL.md>
+   T=<the directory holding this SKILL.md>/tools/sdlc-tools
    REPO=$(git rev-parse --show-toplevel)
-   (cd "$SKILL_DIR/tools/prune-worktrees" && uv run python -m prune_worktrees "$REPO")
+   uv run --project "$T" sdlc-tools prune-worktrees "$REPO"
    ```
 
    When `git worktree list` shows worktrees this session did not create,
@@ -51,6 +52,8 @@ sweep goes on to the next one. Exit 1 is a failed `gh` call, or a failed
 `git worktree list` or `git worktree prune`, with the error on stderr. Exit 1
 is this operation's failure: report it and the lines printed before it to
 the caller.
+Exit 2 is a wrong call, a defect in this skill's command: report the
+`error:` and `hint:` lines to the caller as the operation's failure.
 
 The sweep removes a worktree when its current GitHub pull request merged
 and the branch tip still matches that pull request's head. It keeps open,
@@ -65,7 +68,7 @@ A kept line names the rule that kept the worktree: `main checkout`,
 `remove failed: <git error>`, or `pull request lookup failed: <gh error>`,
 the last line before the sweep exits 1.
 
-When `tools/prune-worktrees/pyproject.toml` is absent from this skill's
+When `tools/sdlc-tools/pyproject.toml` is absent from this skill's
 directory, say so in one line and report done: this run skips the sweep.
 Only the runtime applies the keep rules above, so every worktree stays in
 place, with no `git worktree remove` run by hand.

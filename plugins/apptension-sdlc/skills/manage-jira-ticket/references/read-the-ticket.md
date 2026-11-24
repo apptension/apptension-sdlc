@@ -1,6 +1,6 @@
 # Read the ticket
 
-Read when `run-preflight` reads a ticket at its step 3, or `refine-scope`
+Read when `run-preflight` reads a ticket at its step 4, or `refine-scope`
 reads one.
 
 The caller already checked the argument's site and key prefix against the

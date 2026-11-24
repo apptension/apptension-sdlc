@@ -24,15 +24,19 @@ session, ask which pull request before step 1.
 
 ## 1. Gather the evidence
 
-Read all three sources before judging any of them.
+Read all three sources before judging any of them. `T` is
+`tools/sdlc-tools` beside this `SKILL.md`. When that directory is absent,
+**stop** and say `apptension-sdlc` has to be reinstalled, because the
+install is broken.
 
 | Source | Read |
 |---|---|
 | Run history | This session's own context, start to now: every command, failure, retry, search and question. A compacted session: say once that its early steps may be missing, then judge what remains |
-| Review threads | Every thread `pr-checks`' `Review-comment query` returns, from every reviewer, resolved threads included |
+| Review threads | Every thread in `threads.threads` of `pr status`, below, from every reviewer, resolved threads included |
 | CI | The checks, the branch's newest 1,000 failed runs, and the commits pushed after the pull request opened |
 
 ```bash
+uv run --project "$T" sdlc-tools pr status <N>
 gh pr checks <N>
 gh run list --branch <branch> --status failure --limit 1000 --json databaseId,workflowName,createdAt
 gh run view <run-id> --log-failed
@@ -103,7 +107,7 @@ Ask one question per class that has findings, project first.
 Project, with `<tracker>` named from the `Issue tracker` binding:
 `GitHub Issues`, or `Jira` with the row's recorded keys:
 
-> File any of the project findings on <tracker>? (numbers, enter for none)
+> File any of the project findings on <tracker>? (numbers, or none)
 
 SDLC: read [references/sdlc-filing.md](references/sdlc-filing.md) first. It
 resolves the destination, words the question, and governs the draft and a
@@ -126,7 +130,7 @@ For each picked number, in order, except a printed SDLC draft, which
 2. Draft the issue in full per `issue-authoring` and put it before the
    human. Filing runs on that issue's yes, per `issue-authoring`.
 
-An empty answer files nothing.
+An answer of `none` files nothing.
 
 ### The `friction-log` label
 

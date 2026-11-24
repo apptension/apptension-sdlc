@@ -86,6 +86,35 @@ the workflow file. A missing credential or stale configuration needs the
 installer even when the filename matches. Report unsupported CI providers:
 the GitHub Actions templates do not apply to them.
 
+## Vision and conventions discovery
+
+For `product-vision` and `code-conventions`, the file a repo keeps may sit
+under any name, or as a section of its agent-instruction file, so the path
+probe is a candidate search only.
+
+1. **The row first.** Resolve the `Product vision` or `Code conventions`
+   row in `CLAUDE.md` or `AGENTS.md`. Every path it names exists: the
+   entry is `present` and the row stands. A path that no longer exists, or
+   a `<file>#<Heading>` whose heading is gone: `unknown`, naming that
+   path. The row is kept, and nothing is drafted until a human fixes it.
+2. **Otherwise, candidates.** Each file the entry's `detect.path` glob
+   matches, and each heading in `AGENTS.md` or `CLAUDE.md` that reads as
+   the product's purpose or as coding conventions, is a candidate the
+   human confirms per [Candidates](#candidates). None found: `missing`.
+
+Two Impeccable files reach the gate as candidates and need a deciding
+line in their question:
+
+| File | Covers | Confirmed as |
+|---|---|---|
+| `PRODUCT.md` | Product context | `product-vision`, when it states the product's purpose and its users |
+| `DESIGN.md` | The visual system only | The UI part of `code-conventions`. Code still needs a conventions file, so a `DESIGN.md` confirmed alone leaves `code-conventions` `missing`, and the draft links `DESIGN.md` |
+
+A confirmed candidate's path goes into the row, a heading as
+`<file>#<Heading>` (`AGENTS.md` or `CLAUDE.md`). The repo's file is recorded as it stands: setup
+rewrites none and drafts no second one beside it. A `missing` entry goes
+to the installer question in [installers.md](installers.md#draft-vision-and-conventions).
+
 ## Candidates
 
 A `matches` probe greps the whole file, so a hit anywhere counts: the
@@ -119,12 +148,12 @@ yours, a line in the summary for you to raise with whoever owns the repo.
   verification-workflow: CI running this repo's own checks on every
   pull request
   ci.yml mentions "on: pull_request". Does it actually run this repo's
-  build, lint and test commands? (y / n, enter accepts n, which keeps
+  build, lint and test commands? (y / n, default n, which keeps
   this on the list of gaps)
 
   intake-workflow: labelling and duplicate-checking newly opened issues
   stale.yml mentions "on: issues". Is that triaging new issues? (y / n,
-  enter accepts n)
+  default n)
 ```
 
 | Answer | Result |

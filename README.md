@@ -1,6 +1,6 @@
 # Apptension SDLC Toolkit
 
-Apptension's public plugin marketplace — SDLC processes, code and infrastructure review, E2E test generation, and frontend craft, as installable plugins for Claude Code, Cursor, Codex, OpenCode, and pi.
+Apptension's public plugin marketplace — SDLC processes, code and infrastructure review, E2E test generation, and frontend craft, as installable plugins for Claude Code, Cursor, Codex, OpenCode, pi, Kiro, and Antigravity.
 
 > **This repository is generated.** It is built from Apptension's internal
 > toolkit repo and force-synced on every release, so any commit made here is
@@ -73,3 +73,35 @@ For the other plugins, clone the repo, then Add Custom Power → Import power fr
 - `plugins/apptension-review`
 
 Kiro loads skills, not slash commands, so invoke a skill such as `dev-flow` by name.
+
+### Antigravity
+
+Clone `https://github.com/apptension/apptension-sdlc`, then install a plugin with the Antigravity CLI:
+
+```bash
+agy plugin install /path/to/clone/plugins/apptension-e2e-testing
+```
+
+Or register the clone's `plugins/` directory in `~/.gemini/config/plugins.json` (global) or `.agents/plugins.json` (per-project):
+
+```json
+{
+  "entries": [
+    {
+      "path": "/path/to/clone/plugins",
+      "include_only": [
+        "apptension-e2e-testing",
+        "apptension-frontend-craft",
+        "apptension-review",
+        "apptension-sdlc"
+      ]
+    }
+  ]
+}
+```
+
+External plugins install from their own repositories:
+
+- **superpowers**: clone `https://github.com/obra/superpowers.git` and run `agy plugin install /path/to/superpowers`
+
+Antigravity loads skills and MCP servers from each plugin directory, not slash commands, so invoke a skill such as `dev-flow` by name.

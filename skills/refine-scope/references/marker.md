@@ -26,47 +26,59 @@ Scope owner: <name or role>
 ## The body hash
 
 The first 12 hex digits of the SHA-256 of the body, taken as the tracker
-skill's `Read the ticket` returns it, with every CRLF turned into LF and no
-newline added at the end.
-
-Both trackers can store a body differently from the text sent, so always
-hash a fresh read, never the text you wrote.
+returns it, with every carriage return removed and no newline added at the
+end. Both trackers can store a body differently from the text sent, so
+always hash a fresh read, never the text you wrote.
 
 GitHub:
 
 ```bash
-gh issue view <N> --repo <owner>/<repo> --json body --template '{{.body}}' |
-  tr -d '\r' | sha256sum | cut -c1-12
+uv run --project "$T" sdlc-tools scope hash <ref>
 ```
 
-Jira: write the description from `jira_get_issue` to
-`<scratchpad>/body.md` exactly as returned, with no trailing newline, then:
+Jira: read the ticket with `jira_get_issue(issueKey: "<KEY>", detail:
+"full", comments: "all")`, write its response to `<scratchpad>/<KEY>.json`
+exactly as returned, then:
 
 ```bash
-tr -d '\r' < <scratchpad>/body.md | sha256sum | cut -c1-12
+uv run --project "$T" sdlc-tools scope hash --from-file <scratchpad>/<KEY>.json
 ```
 
-`<scratchpad>` is a throwaway directory outside the repository tree.
+`<scratchpad>` is a throwaway directory outside the repository tree. A
+response with a clipped comment exits 2: read the ticket again with
+`comments: "all"`.
 
 ## Find the newest marker
 
-1. Take every comment whose first line contains the bold
-   `**Scope refined**`. Match it anywhere on that line: the Jira server
-   puts its own marker, such as `:claude:`, in front.
-2. The newest one counts. Order by the comment's creation time, never by
-   the date in its label line, since two refinements can share a day.
-3. Read its hash from the `body <hash>` part of the first line.
+The same `<ref>`, or `--from-file` on Jira:
+
+```bash
+uv run --project "$T" sdlc-tools scope marker <ref>
+```
+
+It takes the newest comment whose label line carries `**Scope refined**`,
+whoever wrote it, and prints:
+
+| Field | What it holds |
+|---|---|
+| `marker` | `null` with no marker. Otherwise its `comment` reference, `createdAt`, and the `date` and `hash` from its label line |
+| `bodyHash`, `matches` | The current body hash, and whether the marker's hash equals it |
+| `newerComments` | Every comment created after the marker, oldest first, other than Scope refined, Agent context and Plan handoff comments. Read each one when a check asks what changed |
+
+The label line is the comment's first line, or the first line after a
+leading `> [!NOTE]` attribution note and the blank lines below it. The
+label matches anywhere on that line, since the Jira server puts its own
+marker, such as `:claude:`, in front. Creation time orders the comments,
+never the date in a label line, since two refinements can share a day.
 
 Done when the newest marker and its hash are in hand, or there is none.
 
 ## Plan handoff freshness
 
 A Plan handoff is stale when the newest Scope refined comment was created
-after it. Compare comment creation times, not the dates in their label
-lines. For a split handoff, use part 1's creation time. With no Scope
-refined comment, the handoff is current. A handoff created at the same
-time as or after the newest marker is current.
+after it. `scope marker` judges it in the same call: `handoff` names the
+newest Plan handoff by its `comment` and `createdAt`, part 1's for a split
+one, and `handoffStale` is `true` when the marker is newer, `false` when it
+is not or there is no marker, and `null` with no handoff.
 
-Find the newest marker by the procedure above and compare its creation
-time with the time returned by the tracker skill's `Find the plan handoff`.
 Hand the caller the verdict and, when stale, both comment references.

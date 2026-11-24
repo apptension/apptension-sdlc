@@ -6,9 +6,10 @@ is ready to build. Write nothing: no comment, no edit, no move.
 ## 1. Read the ticket
 
 A calling skill passes the ticket it has already read through the tracker
-skill's `Read the ticket`: use that. Run by name, resolve the tracker by
-`run-preflight`'s step 2 rules, `Resolve the tracker`, then read the ticket
-with the same operation. A stop there ends the run.
+skill's `Read the ticket`: use that. Run by name, resolve the tracker with
+`uv run --project "$T" sdlc-tools tracker resolve <ticket reference>`,
+acting on its output as `run-preflight`'s step 2, `Resolve the tracker`,
+says. Then read the ticket with the same operation. A stop there ends the run.
 
 Settle the ticket's state using the State table and tracker-read rules in
 [Refine the scope, step 1](refine.md#1-read-the-ticket).
@@ -17,9 +18,10 @@ Done when the body, every comment and the state are in hand.
 
 ## 2. Find the marker
 
-Find the newest `**Scope refined**` comment and its hash, per
-[marker.md](marker.md#find-the-newest-marker). Hash the body as read, per
-[marker.md](marker.md#the-body-hash).
+Run `scope marker` on the ticket, per
+[marker.md](marker.md#find-the-newest-marker). It finds the newest
+`**Scope refined**` comment and its hash, hashes the body, and lists the
+comments newer than the marker.
 
 ## 3. Decide the verdict
 

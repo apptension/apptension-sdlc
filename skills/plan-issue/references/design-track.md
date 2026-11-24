@@ -32,6 +32,9 @@ decision at a time. A send back ends the run, as that operation says.
 - On a ticket whose newest `**Scope refined**` comment matches its body,
   the body's product decisions are settled, and the slate leaves out every
   decision the body answers. The design asks how to build the change.
+- A ticket that asks for something the vision rules out, as out of scope
+  or against a principle, goes on the slate as a decision, quoting the
+  vision line.
 - A product decision the design finds after the slate goes through the
   operation before the plan is shown. A plan revision the human asks for
   is their decision, as the operation says.

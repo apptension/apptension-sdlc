@@ -33,9 +33,9 @@ run.
 
 ## Ask
 
-> File any of these on <tracker>? (numbers, enter for none)
+> File any of these on <tracker>? (numbers, or none)
 
-An empty answer files nothing and ends the gate.
+An answer of `none` files nothing and ends the gate.
 
 ## For each picked number
 

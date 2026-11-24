@@ -41,6 +41,18 @@
       "guest_filable": false
     },
     {
+      "id": "code-conventions",
+      "label": "Code conventions file",
+      "area": "foundation",
+      "source": "draft-vision-and-conventions",
+      "detect": {
+        "kind": "path",
+        "path": "{CONVENTIONS,STYLEGUIDE,STYLE_GUIDE,CODE_STYLE,DESIGN,docs/conventions,docs/style-guide}.md"
+      },
+      "confirm": true,
+      "intent": "The repo has one file that says how code is written here: where shared components live, how things are named, the patterns each layer follows, and how tests are written. Agents read it before writing code, so a change reuses what the repo already has and matches its patterns, instead of adding a second way to do the same thing that a reviewer has to catch."
+    },
+    {
       "id": "dev-flow-bindings",
       "label": "Repo bindings recorded for agents",
       "area": "dev-flow",
@@ -113,6 +125,18 @@
         "path": ".github/ISSUE_TEMPLATE/task.yml"
       },
       "intent": "A new issue captures the context, the concrete change, and a verifiable definition of done before work starts, instead of leaving whoever picks it up to reconstruct that from a blank text box. An outward-facing form that asks a stranger to report a bug does a different job, so the repo needs a template of its own for internal tasks even where other forms already exist."
+    },
+    {
+      "id": "product-vision",
+      "label": "Product vision file",
+      "area": "foundation",
+      "source": "draft-vision-and-conventions",
+      "detect": {
+        "kind": "path",
+        "path": "{VISION,PRODUCT,docs/vision,docs/product}.md"
+      },
+      "confirm": true,
+      "intent": "The repo has one file that says what the product is for, who uses it, the principles that decide trade-offs, and what is out of scope. Agents read it before planning a ticket, so a plan that drifts from the product's purpose, or builds something the team ruled out, is caught before any code is written rather than in review."
     },
     {
       "id": "project-board",

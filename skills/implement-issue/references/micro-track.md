@@ -6,7 +6,7 @@ The **named surface** is the file or component the plan recorded, at
 that granularity, plus its companion edits. A **companion edit** is one the
 repo's bindings file requires alongside every change of that kind, such as a
 version bump and the files a generator rewrites from it. Every step runs as
-on any track, except promotion and step 7 below.
+on any track, except promotion, step 7, and step 9 below.
 
 ## Promotion
 
@@ -27,3 +27,7 @@ Run only the commands the touched paths bind. Read that off the bindings'
 `Verification` row only: skip a command only when the row makes it
 conditional on paths the change does not touch. A row with no conditions
 runs whole. Never infer the paths a command covers from its name.
+
+## Step 9 on the micro track
+
+Skip step 9's pre-PR review sub-step.

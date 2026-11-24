@@ -64,8 +64,11 @@ def _normal_path(value: Any, label: str) -> str:
 
 
 def _git(
-    root: Path, *args: str, text: bool = True,
-    input: str | None = None, env: dict[str, str] | None = None,
+    root: Path,
+    *args: str,
+    text: bool = True,
+    input: str | None = None,
+    env: dict[str, str] | None = None,
 ) -> str | bytes:
     try:
         result = subprocess.run(
@@ -153,7 +156,8 @@ def _repository(config: dict[str, Any]) -> tuple[str, str]:
     repository = _text(config.get("repository"), "config.repository", limit=256)
     parts = repository.split("/")
     if len(parts) != 2 or not all(
-        part not in {".", ".."} and re.fullmatch(r"[A-Za-z0-9_.-]+", part) for part in parts
+        part not in {".", ".."} and re.fullmatch(r"[A-Za-z0-9_.-]+", part)
+        for part in parts
     ):
         _fail("config.repository must have the form owner/repo")
     return parts[0], parts[1]
@@ -166,7 +170,11 @@ def _config(root: Path, config: Any) -> dict[str, str]:
     target_path = PurePosixPath(target)
     if target_path.name != "SKILL.md" or target_path.parent == PurePosixPath("."):
         _fail("config.target must name a project skill SKILL.md")
-    if target_path.parts[0] in {".verification-output", ".verification-evidence", ".verification-report.json"}:
+    if target_path.parts[0] in {
+        ".verification-output",
+        ".verification-evidence",
+        ".verification-report.json",
+    }:
         _fail("config.target cannot use a reserved output root")
     target_dir = target_path.parent
     for protected in (
@@ -228,9 +236,22 @@ def _coverage(
 ) -> list[dict[str, Any]]:
     if not isinstance(items, list) or len(items) > MAX_COVERAGE:
         _fail("coverage must be a bounded list")
-    base_evidence = set(_git(
-        root, "ls-tree", "-r", "--name-only", "-z", "HEAD", "--", ".verification-evidence/"
-    ).split("\0")) if require_evidence else set()
+    base_evidence = (
+        set(
+            _git(
+                root,
+                "ls-tree",
+                "-r",
+                "--name-only",
+                "-z",
+                "HEAD",
+                "--",
+                ".verification-evidence/",
+            ).split("\0")
+        )
+        if require_evidence
+        else set()
+    )
     seen = set()
     validated = []
     for index, item in enumerate(items):
@@ -266,7 +287,9 @@ def _coverage(
                 _fail(f"{label}.evidence must stay under .verification-evidence")
             if require_evidence:
                 if evidence_path in base_evidence:
-                    _fail(f"{label}.evidence cannot reuse a file tracked in the base revision")
+                    _fail(
+                        f"{label}.evidence cannot reuse a file tracked in the base revision"
+                    )
                 _check_filesystem_symlinks(root, evidence_path, f"{label}.evidence")
                 evidence_file = root / evidence_path
                 if not evidence_file.is_file() or evidence_file.stat().st_size == 0:
@@ -362,14 +385,20 @@ def _inline_link_destinations(body: str) -> list[str]:
     return links
 
 
-def _validate_feature_index(content: str, index: str, features: set[str], paths: set[str]) -> None:
+def _validate_feature_index(
+    content: str, index: str, features: set[str], paths: set[str]
+) -> None:
     # Ignore examples in code blocks and inline code when reading the actual map.
     content = re.sub(r"(?ms)^ *(`{3,}|~{3,})[^\n]*\n.*?^ *\1[^\n]*$", "", content)
     content = re.sub(r"(?s)<!--.*?-->", "", content)
-    content = re.sub(r"(?m)^(?: {4}|\t)(?![ \t]*(?:[-+*]|[0-9]+[.)])[ \t])[^\n]*$", "", content)
+    content = re.sub(
+        r"(?m)^(?: {4}|\t)(?![ \t]*(?:[-+*]|[0-9]+[.)])[ \t])[^\n]*$", "", content
+    )
     content = re.sub(r"`[^`\n]*`", "", content)
     definitions = {}
-    for label, value in re.findall(r"(?m)^ {0,3}\[([^]\n]+)\]:[ \t]*([^\n]*)$", content):
+    for label, value in re.findall(
+        r"(?m)^ {0,3}\[([^]\n]+)\]:[ \t]*([^\n]*)$", content
+    ):
         if target := _link_destination(value):
             definitions[" ".join(label.lower().split())] = target
     body = re.sub(r"(?m)^ {0,3}\[[^]\n]+\]:[^\n]*$", "", content)
@@ -388,7 +417,9 @@ def _validate_feature_index(content: str, index: str, features: set[str], paths:
         url = urlsplit(link.strip("<>"))
         if url.scheme or url.netloc or not url.path:
             continue
-        resolved = posixpath.normpath(posixpath.join(posixpath.dirname(index), unquote(url.path)))
+        resolved = posixpath.normpath(
+            posixpath.join(posixpath.dirname(index), unquote(url.path))
+        )
         if resolved not in paths:
             _fail(f"feature index has a missing link target: {link}")
         if resolved in features:
@@ -562,10 +593,14 @@ def validate_bundle(
         changed_index = next(
             (item for item in normalized_files if item["path"] == feature_index), None
         )
-        index_content = changed_index["content"] if changed_index is not None else _blob(
-            root, tree[feature_index]["sha"], "feature index"
+        index_content = (
+            changed_index["content"]
+            if changed_index is not None
+            else _blob(root, tree[feature_index]["sha"], "feature index")
         )
-        _validate_feature_index(index_content, feature_index, final_features, final_paths)
+        _validate_feature_index(
+            index_content, feature_index, final_features, final_paths
+        )
     return {
         "base_sha": base_sha,
         "target": target,
@@ -592,31 +627,59 @@ def expected_tree(root: Path, validated: dict[str, Any]) -> str:
         _git(root, "read-tree", validated["base_sha"], env=env)
         for item in validated["effective_files"]:
             if item["content"] is None:
-                _git(root, "update-index", "--force-remove", "--", item["path"], env=env)
+                _git(
+                    root, "update-index", "--force-remove", "--", item["path"], env=env
+                )
             else:
-                sha = _git(root, "hash-object", "-w", "--stdin", input=item["content"]).strip()
-                _git(root, "update-index", "--add", "--cacheinfo",
-                     item["mode"], sha, item["path"], env=env)
+                sha = _git(
+                    root, "hash-object", "-w", "--stdin", input=item["content"]
+                ).strip()
+                _git(
+                    root,
+                    "update-index",
+                    "--add",
+                    "--cacheinfo",
+                    item["mode"],
+                    sha,
+                    item["path"],
+                    env=env,
+                )
         return _git(root, "write-tree", env=env).strip()
 
 
-def _pulls(api: Callable[..., Any], settings: dict[str, Any], branch: str, state: str) -> list[Any]:
+def _pulls(
+    api: Callable[..., Any], settings: dict[str, Any], branch: str, state: str
+) -> list[Any]:
     result = []
     page = 1
     while True:
-        query = urlencode({"state": state, "head": f"{settings['owner']}:{branch}",
-                           "per_page": "100", "page": str(page)})
-        pulls = _api_list(api, f"/repos/{settings['owner']}/{settings['repo']}/pulls?{query}",
-                          "pull request list")
+        query = urlencode(
+            {
+                "state": state,
+                "head": f"{settings['owner']}:{branch}",
+                "per_page": "100",
+                "page": str(page),
+            }
+        )
+        pulls = _api_list(
+            api,
+            f"/repos/{settings['owner']}/{settings['repo']}/pulls?{query}",
+            "pull request list",
+        )
         for pull in pulls:
             try:
                 valid = _pull_url(pull) is not None and pull["state"] == state
                 for side in ("head", "base"):
                     part = pull[side]
-                    valid = (valid and isinstance(part["ref"], str) and bool(part["ref"])
-                             and isinstance(part["sha"], str) and bool(SHA.fullmatch(part["sha"]))
-                             and isinstance(part["repo"]["full_name"], str)
-                             and bool(part["repo"]["full_name"]))
+                    valid = (
+                        valid
+                        and isinstance(part["ref"], str)
+                        and bool(part["ref"])
+                        and isinstance(part["sha"], str)
+                        and bool(SHA.fullmatch(part["sha"]))
+                        and isinstance(part["repo"]["full_name"], str)
+                        and bool(part["repo"]["full_name"])
+                    )
             except (KeyError, TypeError):
                 valid = False
             if not valid:
@@ -629,14 +692,21 @@ def _pulls(api: Callable[..., Any], settings: dict[str, Any], branch: str, state
 
 def _existing(branch: str, pulls: list[Any]) -> dict[str, Any]:
     result = {"outcome": "existing", "branch": branch}
-    if pulls and isinstance(pulls[0], dict) and isinstance(pulls[0].get("html_url"), str):
+    if (
+        pulls
+        and isinstance(pulls[0], dict)
+        and isinstance(pulls[0].get("html_url"), str)
+    ):
         result["url"] = pulls[0]["html_url"]
     return result
 
 
 def _ref_tip(api: Callable[..., Any], repository: str, branch: str) -> str | None:
-    refs = _api_list(api, f"{repository}/git/matching-refs/heads/{quote(branch, safe='')}",
-                     "reference list")
+    refs = _api_list(
+        api,
+        f"{repository}/git/matching-refs/heads/{quote(branch, safe='')}",
+        "reference list",
+    )
     ref = _exact_ref(refs, branch)
     if ref is None:
         return None
@@ -649,7 +719,9 @@ def _ref_tip(api: Callable[..., Any], repository: str, branch: str) -> str | Non
     return tip
 
 
-def _current_base(api: Callable[..., Any], settings: dict[str, Any], base_sha: str) -> None:
+def _current_base(
+    api: Callable[..., Any], settings: dict[str, Any], base_sha: str
+) -> None:
     path = f"/repos/{settings['owner']}/{settings['repo']}/git/ref/heads/{quote(settings['branch'], safe='')}"
     response = api("GET", path)
     try:
@@ -806,7 +878,10 @@ def prepare_publication(
         base_tree = base_commit["tree"]["sha"]
     except (KeyError, TypeError):
         _fail("GitHub returned an invalid base commit")
-    if base_tree != _git(root, "rev-parse", f"{validated['base_sha']}^{{tree}}").strip():
+    if (
+        base_tree
+        != _git(root, "rev-parse", f"{validated['base_sha']}^{{tree}}").strip()
+    ):
         _fail("GitHub returned an incorrect base tree")
     correction_tree = expected_tree(root, validated)
 
@@ -852,15 +927,21 @@ def prepare_publication(
             "parents": [validated["base_sha"]],
         },
     )
-    if (not isinstance(commit_response, dict)
-            or not isinstance(commit_response.get("sha"), str)
-            or not SHA.fullmatch(commit_response["sha"])):
+    if (
+        not isinstance(commit_response, dict)
+        or not isinstance(commit_response.get("sha"), str)
+        or not SHA.fullmatch(commit_response["sha"])
+    ):
         _fail("GitHub returned an invalid commit")
     prepared = {
-        "outcome": "prepared", "base_sha": validated["base_sha"],
-        "target": validated["target"], "branch": maintenance_branch,
-        "head_sha": commit_response["sha"], "tree_sha": correction_tree,
-        "previous_tip": tip, "ref_action": action,
+        "outcome": "prepared",
+        "base_sha": validated["base_sha"],
+        "target": validated["target"],
+        "branch": maintenance_branch,
+        "head_sha": commit_response["sha"],
+        "tree_sha": correction_tree,
+        "previous_tip": tip,
+        "ref_action": action,
     }
     _correction_commit(api, settings, prepared)
     return prepared
@@ -868,10 +949,14 @@ def prepare_publication(
 
 def _prepared_bundle(root, bundle, config, api, prepared):
     validated = validate_bundle(root, bundle, config)
-    if (not isinstance(prepared, dict) or prepared.get("outcome") != "prepared"
-            or validated["outcome"] != "changed" or not validated["effective_files"]
-            or any(prepared.get(key) != validated[key] for key in ("base_sha", "target"))
-            or prepared.get("branch") != branch_name(validated["target"])):
+    if (
+        not isinstance(prepared, dict)
+        or prepared.get("outcome") != "prepared"
+        or validated["outcome"] != "changed"
+        or not validated["effective_files"]
+        or any(prepared.get(key) != validated[key] for key in ("base_sha", "target"))
+        or prepared.get("branch") != branch_name(validated["target"])
+    ):
         _fail("prepared publication does not match the validated correction")
     for key in ("head_sha", "tree_sha"):
         if not isinstance(prepared.get(key), str) or not SHA.fullmatch(prepared[key]):
@@ -883,33 +968,46 @@ def _prepared_bundle(root, bundle, config, api, prepared):
 
 
 def _correction_commit(api, settings, prepared):
-    commit = api("GET", f"/repos/{settings['owner']}/{settings['repo']}/git/commits/{prepared['head_sha']}")
+    commit = api(
+        "GET",
+        f"/repos/{settings['owner']}/{settings['repo']}/git/commits/{prepared['head_sha']}",
+    )
     try:
-        valid = (commit["sha"] == prepared["head_sha"]
-                 and commit["tree"]["sha"] == prepared["tree_sha"]
-                 and isinstance(commit["parents"], list)
-                 and len(commit["parents"]) == 1
-                 and commit["parents"][0]["sha"] == prepared["base_sha"])
+        valid = (
+            commit["sha"] == prepared["head_sha"]
+            and commit["tree"]["sha"] == prepared["tree_sha"]
+            and isinstance(commit["parents"], list)
+            and len(commit["parents"]) == 1
+            and commit["parents"][0]["sha"] == prepared["base_sha"]
+        )
     except (KeyError, TypeError):
         valid = False
     if not valid:
-        _fail("prepared correction commit must have the exact tree and sole base parent")
+        _fail(
+            "prepared correction commit must have the exact tree and sole base parent"
+        )
 
 
 def _matches_pull(pull, settings, prepared, *, closed=False):
     try:
         repository = f"{settings['owner']}/{settings['repo']}"
-        return (pull["head"]["sha"] == prepared["head_sha"]
-                and pull["head"]["ref"] == prepared["branch"]
-                and pull["head"]["repo"]["full_name"] == repository
-                and pull["base"]["repo"]["full_name"] == repository
-                and (closed or pull["base"]["ref"] == settings["branch"]))
+        return (
+            pull["head"]["sha"] == prepared["head_sha"]
+            and pull["head"]["ref"] == prepared["branch"]
+            and pull["head"]["repo"]["full_name"] == repository
+            and pull["base"]["repo"]["full_name"] == repository
+            and (closed or pull["base"]["ref"] == settings["branch"])
+        )
     except (KeyError, TypeError):
         return False
 
 
 def _pull_url(pull):
-    if not isinstance(pull, dict) or type(pull.get("number")) is not int or pull["number"] <= 0:
+    if (
+        not isinstance(pull, dict)
+        or type(pull.get("number")) is not int
+        or pull["number"] <= 0
+    ):
         return None
     url = pull.get("html_url")
     if not isinstance(url, str):
@@ -919,8 +1017,12 @@ def _pull_url(pull):
         repository = pull["base"]["repo"]["full_name"]
     except (ValueError, KeyError, TypeError):
         return None
-    if (parsed.scheme not in {"http", "https"} or not parsed.netloc or parsed.username
-            or parsed.path != f"/{repository}/pull/{pull['number']}"):
+    if (
+        parsed.scheme not in {"http", "https"}
+        or not parsed.netloc
+        or parsed.username
+        or parsed.path != f"/{repository}/pull/{pull['number']}"
+    ):
         return None
     return url
 
@@ -930,7 +1032,9 @@ def _closed_correction(api, settings, prepared):
         # Retargeting a PR before closing it does not authorize another PR.
         if _matches_pull(pull, settings, prepared, closed=True):
             if not pull.get("merged_at"):
-                _fail("closed unmerged PR already records this correction; inspect it manually")
+                _fail(
+                    "closed unmerged PR already records this correction; inspect it manually"
+                )
             _fail("this correction already has a merged PR; inspect it manually")
 
 
@@ -939,7 +1043,9 @@ def _publication_state(api, settings, prepared):
     repository = f"/repos/{settings['owner']}/{settings['repo']}"
     tip = _ref_tip(api, repository, prepared["branch"])
     if tip != prepared["head_sha"]:
-        _fail(f"maintenance branch changed: expected {prepared['head_sha']}, observed {tip}")
+        _fail(
+            f"maintenance branch changed: expected {prepared['head_sha']}, observed {tip}"
+        )
 
 
 def _publish_pull(validated, api, prepared):
@@ -956,18 +1062,31 @@ def _publish_pull(validated, api, prepared):
     response = None
     request_error = None
     try:
-        response = api("POST", f"/repos/{settings['owner']}/{settings['repo']}/pulls", {
-            "title": "chore: maintain project verification skill", "head": branch,
-            "base": settings["branch"], "body": _pull_body(validated), "draft": True,
-        })
+        response = api(
+            "POST",
+            f"/repos/{settings['owner']}/{settings['repo']}/pulls",
+            {
+                "title": "chore: maintain project verification skill",
+                "head": branch,
+                "base": settings["branch"],
+                "body": _pull_body(validated),
+                "draft": True,
+            },
+        )
     except Exception as error:  # noqa: BLE001 - reconcile a possibly completed POST
         request_error = error
     url = _pull_url(response)
     try:
         pulls = _pulls(api, settings, branch, "open")
     except Exception as error:
-        raise PublisherError(f"PR publication uncertain; lookup failed; inspect PR {url or 'unknown'}") from error
-    exact = [pull for pull in pulls if _matches_pull(pull, settings, prepared) and _pull_url(pull)]
+        raise PublisherError(
+            f"PR publication uncertain; lookup failed; inspect PR {url or 'unknown'}"
+        ) from error
+    exact = [
+        pull
+        for pull in pulls
+        if _matches_pull(pull, settings, prepared) and _pull_url(pull)
+    ]
     if exact:
         url = _pull_url(exact[0])
     elif not url and pulls:
@@ -975,9 +1094,13 @@ def _publish_pull(validated, api, prepared):
     try:
         _publication_state(api, settings, prepared)
     except PublisherError as error:
-        raise PublisherError(f"publication concurrency failure: {error}; inspect PR {url or 'unknown'}") from error
+        raise PublisherError(
+            f"publication concurrency failure: {error}; inspect PR {url or 'unknown'}"
+        ) from error
     except Exception as error:
-        raise PublisherError(f"PR publication uncertain; branch/base lookup failed; inspect PR {url or 'unknown'}") from error
+        raise PublisherError(
+            f"PR publication uncertain; branch/base lookup failed; inspect PR {url or 'unknown'}"
+        ) from error
     if len(exact) == 1:
         pull = exact[0]
         # Missing POST metadata is ambiguous, not proof of a race with the readback.
@@ -985,23 +1108,40 @@ def _publish_pull(validated, api, prepared):
             response_complete = all(
                 isinstance(value, str) and bool(value)
                 for side in ("head", "base")
-                for value in (response[side]["ref"], response[side]["sha"],
-                              response[side]["repo"]["full_name"])
+                for value in (
+                    response[side]["ref"],
+                    response[side]["sha"],
+                    response[side]["repo"]["full_name"],
+                )
             )
         except (KeyError, TypeError):
             response_complete = False
-        if (pull.get("state") != "open" or pull.get("base", {}).get("sha") != prepared["base_sha"]
-                or (response_complete and _pull_url(response)
-                    and (not _matches_pull(response, settings, prepared)
-                         or response.get("base", {}).get("sha") != prepared["base_sha"]))):
-            _fail(f"publication concurrency failure: resulting PR changed; inspect PR {url}")
+        if (
+            pull.get("state") != "open"
+            or pull.get("base", {}).get("sha") != prepared["base_sha"]
+            or (
+                response_complete
+                and _pull_url(response)
+                and (
+                    not _matches_pull(response, settings, prepared)
+                    or response.get("base", {}).get("sha") != prepared["base_sha"]
+                )
+            )
+        ):
+            _fail(
+                f"publication concurrency failure: resulting PR changed; inspect PR {url}"
+            )
         return {"outcome": "published", "branch": branch, "url": url}
     if pulls or url:
-        _fail(f"publication concurrency failure: resulting PR does not match the correction; inspect PR {url or 'unknown'}")
+        _fail(
+            f"publication concurrency failure: resulting PR does not match the correction; inspect PR {url or 'unknown'}"
+        )
     try:
         _closed_correction(api, settings, prepared)
     except Exception as error:
-        raise PublisherError("PR publication uncertain; closed history lookup failed or correction was closed") from error
+        raise PublisherError(
+            "PR publication uncertain; closed history lookup failed or correction was closed"
+        ) from error
     detail = type(request_error).__name__ if request_error else "invalid response"
     if isinstance(getattr(request_error, "code", None), int):
         detail += f" HTTP {request_error.code}"
@@ -1017,9 +1157,14 @@ def finalize_publication(root, bundle, config, api, prepared) -> dict[str, Any]:
     branch = prepared["branch"]
     repository = f"/repos/{settings['owner']}/{settings['repo']}"
     action, previous = prepared.get("ref_action"), prepared.get("previous_tip")
-    if (action not in {"create", "reuse", "retire"}
-            or (action == "create" and previous is not None)
-            or (action != "create" and (not isinstance(previous, str) or not SHA.fullmatch(previous)))):
+    if (
+        action not in {"create", "reuse", "retire"}
+        or (action == "create" and previous is not None)
+        or (
+            action != "create"
+            and (not isinstance(previous, str) or not SHA.fullmatch(previous))
+        )
+    ):
         _fail("prepared reference action is invalid")
     pulls = _pulls(api, settings, branch, "open")
     if pulls:
@@ -1027,11 +1172,20 @@ def finalize_publication(root, bundle, config, api, prepared) -> dict[str, Any]:
     _current_base(api, settings, prepared["base_sha"])
     if _ref_tip(api, repository, branch) != previous:
         _fail("maintenance branch changed after preparation")
-    if action == "reuse" and not _is_ancestor(Path(root), previous, prepared["base_sha"]):
+    if action == "reuse" and not _is_ancestor(
+        Path(root), previous, prepared["base_sha"]
+    ):
         _fail("prepared branch no longer qualifies for reuse")
     if action == "retire" and not _merged_retained_head(
-        Path(root), api, repository, settings["owner"], settings["repo"], branch,
-        previous, settings["branch"], prepared["base_sha"],
+        Path(root),
+        api,
+        repository,
+        settings["owner"],
+        settings["repo"],
+        branch,
+        previous,
+        settings["branch"],
+        prepared["base_sha"],
     ):
         _fail("prepared branch no longer qualifies for retirement")
     _closed_correction(api, settings, prepared)
@@ -1051,7 +1205,9 @@ def finalize_publication(root, bundle, config, api, prepared) -> dict[str, Any]:
             try:
                 tip = _ref_tip(api, repository, branch)
             except Exception as error:
-                raise PublisherError("reference retirement uncertain; lookup failed") from error
+                raise PublisherError(
+                    "reference retirement uncertain; lookup failed"
+                ) from error
             if tip is not None:
                 _fail("reference retirement failed; retained branch left untouched")
         _current_base(api, settings, prepared["base_sha"])
@@ -1061,16 +1217,25 @@ def finalize_publication(root, bundle, config, api, prepared) -> dict[str, Any]:
         if action == "reuse":
             api("PATCH", ref_path, {"sha": prepared["head_sha"], "force": False})
         else:
-            api("POST", f"{repository}/git/refs", {
-                "ref": f"refs/heads/{branch}", "sha": prepared["head_sha"],
-            })
+            api(
+                "POST",
+                f"{repository}/git/refs",
+                {
+                    "ref": f"refs/heads/{branch}",
+                    "sha": prepared["head_sha"],
+                },
+            )
     except Exception:  # noqa: BLE001 - reconcile a possibly completed ref write
         try:
             tip = _ref_tip(api, repository, branch)
         except Exception as error:
-            raise PublisherError("reference publication uncertain; lookup failed") from error
+            raise PublisherError(
+                "reference publication uncertain; lookup failed"
+            ) from error
         if tip != prepared["head_sha"]:
-            _fail(f"reference publication failed: expected {prepared['head_sha']}, observed {tip}")
+            _fail(
+                f"reference publication failed: expected {prepared['head_sha']}, observed {tip}"
+            )
     _publication_state(api, settings, prepared)
     return _publish_pull(validated, api, prepared)
 

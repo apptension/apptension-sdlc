@@ -21,9 +21,9 @@ GitHub path against the destination.
 
 | Destination | Ask |
 |---|---|
-| External | SDLC findings file to `<owner>/<repo>`, a repository outside this project. Some accounts cannot create issues there. File any of them? (numbers, enter for none) |
-| This repository | File any of the SDLC findings on `<owner>/<repo>`? (numbers, enter for none) |
-| `none` | The bindings set `SDLC feedback` to `none`, so SDLC findings are not filed. Print any of them as drafts to pass on? (numbers, enter for none) |
+| External | SDLC findings file to `<owner>/<repo>`, a repository outside this project. Some accounts cannot create issues there. File any of them? (numbers, or none) |
+| This repository | File any of the SDLC findings on `<owner>/<repo>`? (numbers, or none) |
+| `none` | The bindings set `SDLC feedback` to `none`, so SDLC findings are not filed. Print any of them as drafts to pass on? (numbers, or none) |
 
 ## The draft
 

@@ -79,7 +79,7 @@ Then ask once, before any step writes to the repo's git metadata:
 > probes. Every checkout of this repo sees the fetched refs, so `git
 > status` in yours may then report it behind, and `git worktree list`
 > shows the worktrees until the audit removes them. Fetch and add them?
-> (yes / no, enter accepts no)
+> (yes / no, default no)
 
 A yes covers every `git fetch <remote>`, `git worktree add` and `git
 worktree remove` this run makes. A no: step 2 reads `<remote>/<default

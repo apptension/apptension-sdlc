@@ -6,19 +6,11 @@ error names no merge conflict.
 ## Recognise it
 
 The review failed on the current head and posted no review for it:
-`Automated Code Review` is red, and no `github-actions[bot]` review
-names the head commit. The Review-comment query carries no commit, so
-read it here:
-
-```bash
-gh pr view <N> --json headRefOid,reviews \
-  --jq '.headRefOid as $h | [.reviews[] | select(.author.login == "github-actions" and .commit.oid == $h)] | length'
-```
-
-`0` is this case. Every other check can be green. No round arrives, so
-nothing else in the review watch fires. A count above `0` means the
-review posted and failed after it: go back to the CI watch's debugging
-branch in `SKILL.md`.
+`Automated Code Review` is red, and `pr status` reads
+`automatedReview.onHead` as `false`. Every other check can be green. No
+round arrives, so nothing else in the review watch fires. `onHead` reading
+`true` means the review posted and failed after it: go back to the CI
+watch's debugging branch in `SKILL.md`.
 
 ## Handle it
 

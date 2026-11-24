@@ -1,23 +1,26 @@
 # Gaps with an installer
 
 Read at step 5 when the issue table holds `automated-review-workflow`,
-`issue-template`, `release-age` or `verification-maintenance-workflow`, or
-the entries `intake-workflow` or `docs-drift-workflow`.
+`issue-template`, `release-age`, `product-vision`, `code-conventions` or
+`verification-maintenance-workflow`, or the entries `intake-workflow` or
+`docs-drift-workflow`.
 
-Four gaps have an installer: three installer skills, and the Configure
-procedure in [release-age.md](release-age.md#configure). Three get a
-run-or-file question before the approve prompt, beside the candidate
-questions. `run` removes the row
-from the issue table, queues the installer for after the gate, and names
-the removal on the gate's `Installing instead:` line, so no row silently
-vanishes. Each installer's own gate governs every file and variable it
+Six gaps have an installer: four installer skills, one of which covers two
+gaps, and the Configure procedure in
+[release-age.md](release-age.md#configure). Five get a run-or-file
+question before the approve prompt, beside the candidate questions. `run`
+removes the row from the issue table, queues the installer for after the
+gate, and names the removal on the gate's `Installing instead:` line, so
+no row silently vanishes. Each installer's own gate governs every file and variable it
 touches, and it reports the paths it wrote.
 
-| Gap | Question | Asked on | Enter accepts |
+| Gap | Question | Asked on | Default |
 |---|---|---|---|
 | `automated-review-workflow` | Run or file | Team runs only | `file` |
 | `issue-template` | Run or file | Team and `solo` | `run` |
 | `release-age` | Run or file | Team and `solo` | `file` |
+| `product-vision` | Run or file | Team and `solo` | `run` |
+| `code-conventions` | Run or file | Team and `solo` | `run` |
 | `verification-maintenance-workflow` | None of its own: proposed on the gate's `Installing instead:` line | Team runs only | The gate's answer |
 
 ## automated-review-workflow
@@ -28,7 +31,7 @@ substituting only per-repo keys.
 ```
 Automated review: this gap has an installer. Run code-review-setup in
 this session instead of filing the issue? Its own approval shows every
-file before anything is written. (run / file, enter accepts file)
+file before anything is written. (run / file, default file)
 ```
 
 `file`, or no answer, keeps the row. The filed issue's `Concretely, for
@@ -53,7 +56,7 @@ a guest run offers it as readily as a team run.
 ```
 Task template: this gap has an installer. Run install-task-template in
 this session instead of filing the issue? Its own approval shows the
-file before anything is written. (run / file, enter accepts run)
+file before anything is written. (run / file, default run)
 ```
 
 `file` keeps the row, and the filed issue's `Concretely, for this repo`
@@ -71,13 +74,45 @@ Release age: setup can apply this fix itself. Write the setting and the
 package-manager version floor into this repo now instead of filing the
 issue? You see every change before anything is written. Until a teammate
 or a CI job upgrades to the floor version, their installs fail.
-(run / file, enter accepts file)
+(run / file, default file)
 ```
 
 `file`, or no answer, keeps the row. The default is `file` because the
 floor can fail a CI job or a teammate's install, which the repo's owners
 schedule. Both answers are offered on `solo`: the fix needs no credential
 and grants no agent write scope.
+
+## draft-vision-and-conventions
+
+`draft-vision-and-conventions` drafts `VISION.md` from the human's answers
+or a brief, and `CONVENTIONS.md` from the code. Each gap gets its own
+question:
+
+```
+Product vision: this repo has no file saying what the product is for,
+who uses it and what is out of scope. Run draft-vision-and-conventions
+in this session to draft VISION.md from your answers instead of filing
+the issue? It asks up to four questions, or reads a brief you give it,
+and shows the draft before anything is written. (run / file, enter
+accepts run)
+
+Code conventions: this repo has no file saying how code is written here.
+Run draft-vision-and-conventions in this session to draft CONVENTIONS.md
+from the code instead of filing the issue? It shows the draft before
+anything is written. (run / file, default run)
+```
+
+`file` keeps the row, and the filed issue's `Concretely, for this repo`
+names the file to add and its sections, naming no skill. Both answers are
+offered on `solo`: a draft file needs no credential and grants no agent
+write scope.
+
+A `run` drafts every queued file in one invocation. The skill writes the
+draft only; setup then sets the matching row in the bindings file to every
+path the skill reported, comma separated. For `Code conventions`, a
+`DESIGN.md` confirmed at the candidate pass follows them. A draft the
+human declines at the skill's own gate leaves the row `unknown`, and step
+6 reports the gap under `Reported, not filed`.
 
 ## verification-maintenance-workflow
 
