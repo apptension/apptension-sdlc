@@ -5,6 +5,19 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { detect } from '../../e2e-setup/scripts/detect.mjs';
 import { logFilePath } from './resolve-app-url.mjs';
+import {
+  ERROR_LIMIT,
+  failureTitle,
+  firstErrorMessage,
+  flattenSpecs,
+  listFailures,
+  listReportErrors,
+  pageText,
+  readFailureCommand,
+  stripAnsi,
+} from './read-failure.mjs';
+
+export { flattenSpecs };
 
 export function selectSpecs(targetPath, specPaths) {
   const runnable = [];
@@ -84,23 +97,6 @@ export function listCommand(packageManager, specPaths) {
   return [command, [...prefix, ...specPaths, '--list']];
 }
 
-// Playwright nests one `suites` level per describe block, and a nested spec may
-// omit `file` — so the enclosing suite's file is carried down. The describe
-// titles are carried down too: a describe loop registers same-titled tests on
-// one line, and only that path tells them apart. The top-level suite is the
-// file itself, so its title is not part of the path.
-function collectSpecs(suite, out, inheritedFile, describePath) {
-  const file = suite.file ?? inheritedFile;
-  for (const spec of suite.specs ?? []) out.push({ ...spec, file: spec.file ?? file, describePath });
-  for (const child of suite.suites ?? []) collectSpecs(child, out, file, [...describePath, child.title]);
-}
-
-export function flattenSpecs(jsonReport) {
-  const out = [];
-  for (const suite of jsonReport.suites ?? []) collectSpecs(suite, out, undefined, []);
-  return out;
-}
-
 const STATUS_OUTCOMES = { expected: 'passed', flaky: 'flaky', unexpected: 'failed', skipped: 'skipped' };
 
 // `test.status` is the documented outcome and stays correct even when
@@ -142,21 +138,26 @@ function gatingTests(tests) {
   return ran.length > 0 ? ran : tests;
 }
 
-const ANSI_PATTERN = /\[[0-9;]*m/g;
-const ERROR_LIMIT = 2000;
-
 export function cleanError(message) {
-  const stripped = message.replace(ANSI_PATTERN, '');
+  const stripped = stripAnsi(message);
   if (stripped.length <= ERROR_LIMIT) return stripped;
-  return `${stripped.slice(0, ERROR_LIMIT)}\n… [truncated]`;
+  return `${pageText(stripped, 0, ERROR_LIMIT).message}\n… [truncated]`;
 }
 
-// For a flaky test the last attempt passed, so the error lives on an earlier
-// one — scan for the first attempt that actually recorded an error.
-function firstError(results) {
-  const withError = results.find((result) => (result.errors ?? []).length > 0);
-  const message = withError?.errors?.[0]?.message ?? null;
-  return message ? cleanError(message) : null;
+// The first error of a test, ANSI-stripped and cut to ERROR_LIMIT. A cut one
+// also carries its full length and, when the report is on disk, the
+// read-failure.mjs command that prints the next page of it.
+function describeError(results, failureIndex, reportPath) {
+  const message = firstErrorMessage(results);
+  if (!message) return { error: null };
+  const stripped = stripAnsi(message);
+  if (stripped.length <= ERROR_LIMIT) return { error: stripped };
+  const firstPage = pageText(stripped, 0, ERROR_LIMIT);
+  const next =
+    reportPath && failureIndex !== undefined
+      ? readFailureCommand(reportPath, failureIndex, firstPage.returned, ERROR_LIMIT)
+      : undefined;
+  return { error: cleanError(message), messageChars: stripped.length, ...(next ? { next } : {}) };
 }
 
 // The first stack frame inside the spec file: the spec line that led to the
@@ -300,8 +301,9 @@ function sessionExpired(test) {
 // sharing title (describe path included), location and error collapse into
 // one entry listing their projects. Artifact paths differ per project, so each keeps its project;
 // networkFailures, appLog and sessionExpired come from the first project listed, since
-// merging them would mix evidence from different runs.
-function describeFailures(specs, result) {
+// merging them would mix evidence from different runs. A cut error's `next`
+// reads the first test's message, so the full length is part of the key too.
+function describeFailures(specs, result, { failureIndex = new Map(), reportPath } = {}) {
   const failures = [];
   const byKey = new Map();
   let failureCount = 0;
@@ -311,13 +313,15 @@ function describeFailures(specs, result) {
       failureCount += 1;
       const project = test.projectName ?? null;
       const location = `${spec.file}:${spec.line}`;
-      const error = firstError(test.results ?? []);
+      const { error, ...errorPage } = describeError(test.results ?? [], failureIndex.get(test), reportPath);
       const errorLocation = firstErrorLocation(test.results ?? []);
       const specFrame = firstSpecFrame(test.results ?? [], spec.file);
       const artifacts = collectArtifacts(test).map((artifact) => ({ project, ...artifact }));
-      // Playwright's own ' › ' join, so the title reads as the list reporter prints it.
-      const title = [...(spec.describePath ?? []), spec.title].join(' › ');
-      const key = JSON.stringify([title, location, error, errorLocation, specFrame]);
+      const title = failureTitle(spec);
+      // The whole message, not the cut one: two failures that differ only after
+      // the cut need their own read-failure commands.
+      const fullMessage = stripAnsi(firstErrorMessage(test.results ?? []) ?? '');
+      const key = JSON.stringify([title, location, error === null ? null : fullMessage, errorLocation, specFrame]);
 
       const existing = byKey.get(key);
       if (existing) {
@@ -336,6 +340,7 @@ function describeFailures(specs, result) {
         ...(specFrame ? { specFrame } : {}),
         projects: [project],
         error,
+        ...errorPage,
         ...(artifacts.length > 0 ? { artifacts } : {}),
         ...(networkFailures ? { networkFailures } : {}),
         ...(appLog ? { appLog } : {}),
@@ -417,8 +422,13 @@ export function resolveExclusiveMatches(items, getPath, runnerPaths) {
 // to the filter and every unmentioned spec stays `not-run`. Without the
 // carve-out a broken import under `--last-failed` would read as an intentional
 // skip and pass the gate.
-export function parseReport(jsonReport, entries, { filtering = false } = {}) {
+//
+// `reportPath` names where the report sits on disk; with it, each cut error
+// carries the read-failure.mjs command that prints the rest. Failures are
+// numbered by listFailures, the order read-failure.mjs reads them in.
+export function parseReport(jsonReport, entries, { filtering = false, reportPath } = {}) {
   const reported = flattenSpecs(jsonReport);
+  const failureIndex = new Map(listFailures(jsonReport).map((failure, index) => [failure.test, index]));
   const resolvedFiles = resolveExclusiveMatches(reported, (spec) => spec.file, entries.map((entry) => entry.runnerPath));
   const unreported = filtering && (jsonReport.errors ?? []).length === 0 ? 'filtered' : 'not-run';
 
@@ -432,7 +442,7 @@ export function parseReport(jsonReport, entries, { filtering = false } = {}) {
 
     const base = { specPath: entry.specPath, result, attempts };
     if (result === 'passed' || result === 'not-run' || result === 'filtered') return base;
-    return { ...base, ...describeFailures(specs, result) };
+    return { ...base, ...describeFailures(specs, result, { failureIndex, reportPath }) };
   });
 }
 
@@ -537,6 +547,9 @@ export function runSpecs(targetPath, specPaths, options = {}) {
   // reported below in step with where the report actually lands.
   const htmlReport = join(locationAbsolute, 'playwright-report');
   const timeoutMs = resolveTimeoutMs();
+  // Removed after the run unless a failure's `next` reads the rest of its
+  // message from the report, which then has to outlive this process.
+  let keepReport = false;
   try {
     const { stderr, timedOut } = run(command, args, {
       cwd: locationAbsolute,
@@ -586,27 +599,40 @@ export function runSpecs(targetPath, specPaths, options = {}) {
       return { status: 'report-unreadable', ...base, stderrTail: tail(stderr) };
     }
 
-    const parsed = new Map(parseReport(jsonReport, entries, { filtering }).map((entry) => [entry.specPath, entry]));
+    const parsed = new Map(parseReport(jsonReport, entries, { filtering, reportPath }).map((entry) => [entry.specPath, entry]));
     const results = specPaths.map((specPath) => parsed.get(specPath) ?? missingResult(specPath));
+    keepReport = results.some((entry) => (entry.failures ?? []).some((failure) => failure.next));
 
     // A case comes back `not-run` when Playwright never reported any test for its
     // file at all — the same symptom a config or file-load error produces. Surface
     // the report's own top-level errors and the runner's stderr so that case isn't
     // a diagnostic dead end.
-    const reportErrors = (jsonReport.errors ?? [])
-      .map((entry) => entry?.message)
-      .filter((message) => typeof message === 'string' && message.length > 0)
-      .map(cleanError);
+    // A cut report error gets a reportErrorPages item naming the command
+    // that pages the rest of it out of the report.
+    const fullReportErrors = listReportErrors(jsonReport).map(({ message }) => message);
+    const reportErrors = fullReportErrors.map(cleanError);
+    const reportErrorPages = fullReportErrors.flatMap((message, index) =>
+      message.length > ERROR_LIMIT
+        ? [{
+            index,
+            messageChars: message.length,
+            next: readFailureCommand(reportPath, index, pageText(message, 0, ERROR_LIMIT).returned, ERROR_LIMIT, {
+              reportError: true,
+            }),
+          }]
+        : [],
+    );
     const diagnostics =
       results.some((entry) => entry.result === 'not-run') && (reportErrors.length > 0 || stderr)
-        ? { reportErrors, stderrTail: tail(stderr) }
+        ? { reportErrors, reportErrorPages, stderrTail: tail(stderr) }
         : {};
+    keepReport ||= (diagnostics.reportErrorPages ?? []).length > 0;
 
     // htmlReport (pinned above) is named on every real run so the human can
     // open it after a failure.
     return { status: 'ran', ...base, htmlReport, results, ...diagnostics };
   } finally {
-    rmSync(reportDir, { recursive: true, force: true });
+    if (!keepReport) rmSync(reportDir, { recursive: true, force: true });
   }
 }
 

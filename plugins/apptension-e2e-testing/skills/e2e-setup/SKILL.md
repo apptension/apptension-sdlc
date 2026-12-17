@@ -18,11 +18,10 @@ scaffold the structure and config, then install Playwright and its browsers
 (`postinstall`/`bootstrap`/`setup`) — that is always a human's call.
 
 This plugin bundles its own Playwright MCP server (`mcp.json`, run as
-`npx @playwright/mcp@latest --headless --isolated`) so the `generate` skill
-can verify selectors live with no separate setup. The version is `@latest`
-on purpose: the plugin is not re-released each time `@playwright/mcp`
-publishes, and at `0.0.x` npm's `^`/`~` ranges collapse to an exact pin
-anyway. Step 2 detects a server you already run and, on Claude Code, offers
+`npx @playwright/mcp@<version> --headless --isolated`) so the `generate`
+skill can verify selectors live with no separate setup. `<version>` is an
+exact release at least 7 days old, and a new plugin release moves it
+forward. Step 2 detects a server you already run and, on Claude Code, offers
 to disable the bundled one so only yours remains.
 
 Paths below are relative to this skill's own directory.

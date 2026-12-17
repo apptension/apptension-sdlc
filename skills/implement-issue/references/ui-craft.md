@@ -10,7 +10,7 @@ plugin is optional; without it the checklist alone is the bar.
 - At step 6, load `product-experience-standard` and the specialists that
   apply. Prefer its skills and `SHIP-UI.md` checklist; the list below stays
   the mandatory bar.
-- At step 7, also use its Superpowers-bridge verification notes.
+- At step 7, also use its verification notes.
 
 ## Craft checklist
 

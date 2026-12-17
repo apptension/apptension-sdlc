@@ -89,18 +89,29 @@ Always pass `--no-track`: the upstream is set only by step 9's
 
 ## 4. Ignore the design's working files
 
-Right after the branch is cut, on every track, list which design working
-paths the root `.gitignore` lacks:
+Right after the branch is cut, on every track, collect the local working
+directories to ignore:
+
+- every directory path in the bindings' `Specs and plans` row (unless the
+  row marks those paths as tracked);
+- `docs/specs/` or `docs/plans/` when `Specs and plans` is absent or
+  `unknown` and either holds untracked planning files in this tree;
+- any scratch directory that a planning or execution skill in this session
+  writes to inside the repository (never stage or commit skill scratch
+  files).
+
+If none applies, this step is done.
+
+Otherwise, list which of those paths the root `.gitignore` lacks:
 
 ```bash
 cd "$(git rev-parse --show-toplevel)"
-for p in docs/superpowers/specs/ docs/superpowers/plans/ .superpowers/; do
+for p in <paths>; do
   grep -qxF "$p" .gitignore || echo "$p"
 done
 ```
 
 No output: done. Otherwise append the printed paths to `.gitignore`, say in
 one line which you added, and name those lines in the PR body's
-`Design decision` field. Report how many files
-`git ls-files docs/superpowers .superpowers` returns, and leave them
-tracked.
+`Design decision` field. Report how many files `git ls-files <paths>`
+returns, and leave them tracked.

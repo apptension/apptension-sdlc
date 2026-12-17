@@ -42,6 +42,10 @@ names stay. Say so with the draft:
 
 A draft for this repository keeps its paths and evidence.
 
+Every draft, external, printed or for this repository, ends with the
+provenance line from step 1 of the parent skill. Its version and hash name
+no project detail, so an external draft keeps it.
+
 Every printed draft lists its labels on a `Labels:` line that includes
 `friction-log` beside any area label `issue-authoring` picked. The parent
 skill's `friction-log` section governs when the destination also gets that

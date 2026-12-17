@@ -1,10 +1,9 @@
 # Ensure a label
 
-Read when a caller needs a provenance label on a repo before it files with
-it: `setup`'s `repo-setup`, `log-friction`'s `friction-log` and
-`audit-agent-readiness`'s `agent-readiness`. A provenance label records which
-run filed an issue, so creating one is outside `issue-authoring`'s rule
-against creating an area taxonomy while filing.
+Make sure a workflow label exists on a repo before it is applied. These
+labels record workflow provenance or auto-merge state, so creating one is
+outside `issue-authoring`'s rule against creating an area taxonomy while
+filing.
 
 The caller passes `<owner>/<repo>`, the label's name, its description and,
 optionally, its color. Drop `--color` when the caller names none, and
@@ -34,8 +33,8 @@ Hand back the outcome:
 
 | Outcome | Means |
 |---|---|
-| `present` | The label exists. The caller passes `--label <name>` |
-| `absent` | GitHub confirmed the label missing, and creating it failed. The caller files without it, omitting its `--label` flag so `gh issue create` does not fail, and says so on that issue's `Filed:` line |
+| `present` | The label exists. An issue filer passes `--label <name>`; `pr-checks` passes `--add-label <name>` |
+| `absent` | GitHub confirmed the label missing, and creating it failed. An issue filer omits `--label` so `gh issue create` does not fail and says so on that issue's `Filed:` line; `pr-checks` skips arming auto-merge and reports the error |
 | `unknown` | The check failed for another reason, so nobody knows whether the label exists. The caller decides, as its own instructions say, and names the error |
 
 Later filings in the same run to the same repo reuse the outcome, with no

@@ -698,8 +698,8 @@ test('accepts a head SHA the provider returned in upper case', () => {
 });
 
 const criterion = (overrides = {}) => ({ issue: 479, criterion: 'Posts one comment', status: 'evidenced', evidence: ['src/a.js'], note: null, ...overrides });
-const renderCriteria = (criteria, { linkedIssues = [479], untrustedIssues = [], changedFiles = ['src/a.js', 'docs/x.md'] } = {}) =>
-  criteriaComment({ criteria, linkedIssues, untrustedIssues, changedFiles, headSha: sha });
+const renderCriteria = (criteria, { linkedIssues = [479], untrustedIssues = [], changedFiles = ['src/a.js', 'docs/x.md'], previousFiles, missingPaths, pullBody } = {}) =>
+  criteriaComment({ criteria, linkedIssues, untrustedIssues, changedFiles, previousFiles, missingPaths, pullBody, headSha: sha });
 
 test('criteria comment starts with the marker and says it is advisory', () => {
   const body = renderCriteria([criterion()]);
@@ -728,6 +728,82 @@ test('criteria comment downgrades an evidenced criterion that names no path', ()
 
 test('criteria comment keeps a not-evidenced note', () => {
   assert.match(renderCriteria([criterion({ status: 'not_evidenced', evidence: [], note: 'No test covers the skip' })]), /\| Not evidenced \| No test covers the skip \|/);
+});
+
+test('criteria comment evidences files that stay unchanged when the diff leaves them alone', () => {
+  const body = renderCriteria([criterion({ criterion: 'The prompts stay unchanged', basis: 'unchanged_files', evidence: ['./prompts/a.md', 'rules/'], note: null })]);
+  assert.match(body, /\| The prompts stay unchanged \| Evidenced \| This pull request leaves `prompts\/a\.md`, `rules` unchanged\. \|/);
+});
+
+test('criteria comment marks a stays-unchanged criterion not evidenced when the diff touches its files', () => {
+  const unchanged = (evidence, files) => renderCriteria([criterion({ basis: 'unchanged_files', evidence })], files);
+  assert.match(unchanged(['src/a.js', 'src/b.js']), /\| Not evidenced \| This pull request changes `src\/a\.js`\. \|/);
+  assert.match(unchanged(['src/']), /\| Not evidenced \| This pull request changes `src\/a\.js`\. \|/, 'a directory covers every file below it');
+  assert.match(unchanged(['sr']), /\| Evidenced \|/, 'a directory matches whole path segments only');
+  assert.match(unchanged(['src/old.js'], { previousFiles: ['src/old.js'] }), /\| Not evidenced \| This pull request changes `src\/old\.js`\. \|/, 'a renamed file changed under its old name');
+});
+
+test('criteria comment marks a stays-unchanged criterion not evidenced when its paths cannot be checked', () => {
+  for (const path of ['.', './', '/', '/etc/a', '../a', 'a/../src', 'src/*.js', 'src/{a,b}.js', 'lib/b.js:12', ' ', 'src//a.js', 'src/a.js ', ' src/a.js', 'src\\a.js', '`src/a.js`']) {
+    assert.match(renderCriteria([criterion({ basis: 'unchanged_files', evidence: [path] })]), /\| Not evidenced \| Cannot check `[^|]*`: name each file or directory by its path from the repository root\. \|/, path);
+  }
+  assert.match(renderCriteria([criterion({ basis: 'unchanged_files', evidence: ['app/[id]/page.tsx'] })]), /\| Evidenced \|/, 'brackets are legal in a file name');
+  assert.match(renderCriteria([criterion({ basis: 'unchanged_files', evidence: [] })]), /\| Not evidenced \| Named no file that must stay unchanged\. \|/);
+  const many = Array.from({ length: 3000 }, (_, i) => `gen/${i}.js`);
+  assert.match(renderCriteria([criterion({ basis: 'unchanged_files', evidence: ['src/a.js'] })], { changedFiles: many }), /\| Not evidenced \| GitHub lists at most 3000 changed files/);
+});
+
+test('criteria comment evidences a report the pull request body holds and calls it the author\'s statement', () => {
+  const body = renderCriteria(
+    [criterion({ criterion: 'The pull request reports pass counts', basis: 'pr_body', evidence: ['| case-1 | 3/3 |', 'Codex passed all trials'] })],
+    { pullBody: '## Results\r\n\r\n| case-1 |  3/3 |\r\n\r\nCodex passed\r\nall trials.' },
+  );
+  assert.match(body, /\| The pull request reports pass counts \| Evidenced \| Author's statement in the pull request body: `\\\| case-1 \\\| 3\/3 \\\|`, `Codex passed all trials` \|/);
+});
+
+test('criteria comment marks a report not evidenced when the pull request body lacks the quote', () => {
+  const report = (evidence, pullBody) => renderCriteria([criterion({ basis: 'pr_body', evidence })], { pullBody });
+  const missing = /\| Not evidenced \| The pull request body does not hold `3\/3`\. \|/;
+  assert.match(report(['3/3'], 'Passed 2/3.'), missing);
+  assert.match(report(['Passed', '3/3'], 'Passed 2/3.'), missing, 'every quote must be there');
+  assert.match(report(['3/3'], '<!-- 3/3 -->'), missing, 'a reader cannot see an HTML comment');
+  assert.match(report(['3/3'], '<!-- 3/3'), missing, 'an unclosed comment hides the rest of the body');
+  for (const body of [null, undefined, '']) assert.match(report(['3/3'], body), missing);
+  for (const evidence of [[], [' ']]) assert.match(report(evidence, 'Passed'), /\| Not evidenced \| Quoted no report from the pull request body\. \|/);
+});
+
+test('criteria comment matches a quote only where it stands whole in the body', () => {
+  const status = (quote, pullBody) => /\| Evidenced \|/.test(renderCriteria([criterion({ basis: 'pr_body', evidence: [quote] })], { pullBody }));
+  for (const body of ['Passed 13/30', 'Passed 3/30', 'Passed 13/3', 'Passed 1.3/3', 'Passed 3/3.5', 'Passed 2/3/3', 'Passed -3/3', 'Passed 3/3%', 'v3/3']) {
+    assert.equal(status('3/3', body), false, body);
+  }
+  for (const body of ['Passed 3/3.', '(3/3)', '| 3/3 |', '`3/3`', '3/3', '13/30, then 3/3']) assert.equal(status('3/3', body), true, body);
+  assert.equal(status('all passed', 'Not overall passed'), false);
+  assert.equal(status('all pass', 'all pass-through'), false);
+  for (const [quote, body] of [['Passed 3/3.', 'Passed 3/3.5.'], ['Passed 3/', 'Passed 3/30'], ['Passed 3,', 'Passed 3,000'], ['/3 passed', '3/3 passed'], ['.5 ms', '1.5 ms']]) {
+    assert.equal(status(quote, body), false, `${quote} in ${body}`);
+  }
+  assert.equal(status('Passed 3/3.', 'Passed 3/3. Then more.'), true, 'a whole sentence still matches');
+  assert.equal(status('| a | 3/3 |', '| a | 3/3 | b |'), true, 'a quote that ends in punctuation is already whole');
+  assert.equal(status('cost $5 (a+b)?', 'The cost $5 (a+b)?'), true, 'a quote is text, never a pattern');
+});
+
+test('criteria comment shows a long quote whole, so a later reader can compare it with the body', () => {
+  const quote = `@octocat ${'x'.repeat(400)} end`;
+  const body = renderCriteria([criterion({ basis: 'pr_body', evidence: [quote] })], { pullBody: quote });
+  assert.ok(body.includes(`\`${quote}\` |`), 'the mention stays in a code span');
+});
+
+test('criteria comment keeps a not-evidenced verdict whatever evidence it names', () => {
+  for (const basis of ['changed_files', 'unchanged_files', 'pr_body']) {
+    const body = renderCriteria([criterion({ status: 'not_evidenced', basis, evidence: ['lib/b.js'], note: 'Missing' })], { pullBody: 'lib/b.js' });
+    assert.match(body, /\| Not evidenced \| Missing \|/, basis);
+  }
+});
+
+test('criteria comment reads a missing basis as changed files and drops an unknown one', () => {
+  assert.match(renderCriteria([criterion({ basis: null })]), /\| Evidenced \| `src\/a\.js` \|/);
+  assert.match(renderCriteria([criterion({ basis: 'hearsay' })]), /Dropped 1 malformed entry\./);
 });
 
 test('criteria comment accepts a ./ prefixed changed path', () => {
@@ -788,11 +864,15 @@ test('criteria comment truncates a body over the comment limit', () => {
   assert.match(body, /Truncated to fit GitHub's comment limit\.$/);
 });
 
-function criteriaApi({ nodes = [], pages = [nodes], comments = [], graphqlError = null, writeError = null } = {}) {
-  const calls = { created: [], updated: [], cursors: [] };
+function criteriaApi({ nodes = [], pages = [nodes], comments = [], graphqlError = null, writeError = null, liveBody = null, tree = [] } = {}) {
+  const calls = { created: [], updated: [], cursors: [], bodyReads: 0, lookups: [] };
   const github = {
     graphql: async (query, params) => {
       if (graphqlError) throw new Error(graphqlError);
+      if (params.expression) {
+        calls.lookups.push(params.expression);
+        return { repository: { object: tree.includes(params.expression.slice(sha.length + 1)) ? { __typename: 'Blob' } : null } };
+      }
       calls.cursors.push(params.cursor ?? null);
       const index = calls.cursors.length - 1;
       const hasNextPage = index + 1 < pages.length;
@@ -802,7 +882,9 @@ function criteriaApi({ nodes = [], pages = [nodes], comments = [], graphqlError 
       } } } };
     },
     paginate: async () => comments,
-    rest: { issues: {
+    rest: { pulls: {
+      get: async () => { calls.bodyReads += 1; return { data: { body: liveBody } }; },
+    }, issues: {
       listComments: 'listComments',
       createComment: async (args) => { if (writeError) throw new Error(writeError); calls.created.push(args); },
       updateComment: async (args) => { if (writeError) throw new Error(writeError); calls.updated.push(args); },
@@ -869,6 +951,32 @@ test('publish criteria warns and returns false when the comment write fails', as
   const { result, warnings } = await withWarnings(() => publishCriteria({ github, owner: 'o', repo: 'r', pullNumber: 7, headSha: sha, criteria: [], changedFiles: [] }));
   assert.equal(result, false);
   assert.match(warnings.join('\n'), /denied/);
+});
+
+test('publish criteria checks evidence against the renamed files and the current body', async () => {
+  const { github, calls } = criteriaApi({ liveBody: 'Passed 3/3', nodes: [{ number: 479, authorAssociation: 'MEMBER', repository: { nameWithOwner: 'o/r' } }] });
+  const criteria = [criterion({ criterion: 'Old stays', basis: 'unchanged_files', evidence: ['old.js'] }), criterion({ criterion: 'Reports', basis: 'pr_body', evidence: ['3/3'] })];
+  await publishCriteria({ github, owner: 'o', repo: 'r', pullNumber: 7, headSha: sha, criteria, changedFiles: ['new.js'], previousFiles: ['old.js'] });
+  assert.match(calls.created[0].body, /\| Old stays \| Not evidenced \|/);
+  assert.match(calls.created[0].body, /\| Reports \| Evidenced \|/);
+});
+
+test('publish criteria does not evidence an unchanged path the head lacks', async () => {
+  const { github, calls } = criteriaApi({ tree: ['prompts/a.md', 'rules'], nodes: [{ number: 479, authorAssociation: 'MEMBER', repository: { nameWithOwner: 'o/r' } }] });
+  const unchanged = (name, evidence) => criterion({ criterion: name, basis: 'unchanged_files', evidence });
+  const criteria = [unchanged('Real', ['./prompts/a.md', 'rules/']), unchanged('Typo', ['prompts/a.md', 'prompts/missing.md']), unchanged('Glob', ['prompts/*.md']), null];
+  await publishCriteria({ github, owner: 'o', repo: 'r', pullNumber: 7, headSha: sha, criteria, changedFiles: ['src/a.js'] });
+  assert.match(calls.created[0].body, /\| Real \| Evidenced \|/);
+  assert.match(calls.created[0].body, /\| Typo \| Not evidenced \| This pull request's head holds no `prompts\/missing\.md`\. \|/);
+  assert.match(calls.created[0].body, /\| Glob \| Not evidenced \| Cannot check/);
+  assert.deepEqual(calls.lookups, ['prompts/a.md', 'rules', 'prompts/missing.md'].map((path) => `${sha}:${path}`), 'each path is looked up once, a path it cannot compare never');
+});
+
+test('publish criteria does not evidence a report the author removed from the body', async () => {
+  const { github, calls } = criteriaApi({ liveBody: 'No counts here', nodes: [{ number: 479, authorAssociation: 'MEMBER', repository: { nameWithOwner: 'o/r' } }] });
+  await publishCriteria({ github, owner: 'o', repo: 'r', pullNumber: 7, headSha: sha, criteria: [criterion({ basis: 'pr_body', evidence: ['3/3'] })], changedFiles: [] });
+  assert.match(calls.created[0].body, /\| Not evidenced \| The pull request body does not hold `3\/3`\. \|/);
+  assert.equal(calls.bodyReads, 1);
 });
 
 test('publish criteria posts the skip comment for a pull request with no linked issue', async () => {

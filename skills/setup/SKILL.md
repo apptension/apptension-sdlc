@@ -1,6 +1,7 @@
 ---
 name: setup
 description: Use when the user explicitly asks to set up or adopt the Apptension SDLC in a repo — auditing the repo against the process checklist, recording its bindings in CLAUDE.md, and filing an issue per remaining gap. Trigger on intent like "set up the SDLC here", "adopt apptension-sdlc in this repo", "audit this repo against our process", "run setup", or "re-run setup after the plugin update". Do not invoke on your own because a bindings section is missing — suggest it instead.
+disable-model-invocation: true
 requires:
   - id: release-age
     label: A minimum release age on dependency installs
@@ -29,7 +30,8 @@ picks up what the update added: see [Re-running](#re-running).
 
 The run produces:
 
-- a `### Dev flow bindings` section in the repo's `CLAUDE.md`;
+- a `### Dev flow bindings` section in the repo's `CLAUDE.md`, or
+  `AGENTS.md` when that is its only agent-instruction file;
 - under a Jira tracker with a recorded site, a `.mcp.json` Jira server
   entry at the repo root;
 - one issue filed per remaining gap;
@@ -54,7 +56,7 @@ flowchart TD
     R -- no --> B[Detect the repo]
     B --> C[Audit against the checklist]
     C --> D{Repo too divergent?}
-    D -- yes --> E[superpowers:brainstorming, stop]
+    D -- yes --> E[Design conversation, stop]
     D -- no --> F[Draft bindings + issue table]
     F --> G{Human approves?}
     G -- no --> H[Stop, change nothing]
@@ -178,53 +180,79 @@ audit needs the full `apptension-sdlc` plugin or skill directory installed,
 since the checklist cannot be rebuilt from this file. Render each entry's
 `intent`, `grants` and `source` verbatim from the file.
 
-Run each entry's `detect` probe against the repo and record `present`,
-`candidate`, `missing` or `unknown`:
+Run every entry's `detect` probe with one command. `T` is
+`tools/sdlc-tools` beside this `SKILL.md`. When that directory is absent,
+stop and say `apptension-sdlc` has to be reinstalled, because the install
+is broken. First check the tools the command needs, `uv`, Python and
+`git`. On Windows without `bash`, run `check-deps.ps1` in the same
+directory with PowerShell instead:
 
-| `detect.kind` | Probe |
+```text
+T=<the directory holding this SKILL.md>/tools/sdlc-tools
+bash "$T/scripts/check-deps.sh"
+```
+
+A non-zero exit stops the audit: show every line it printed, one per
+missing tool with its fix. On 0, run the audit from the repository root:
+
+```text
+uv run --project "$T" sdlc-tools setup audit --checklist <the directory holding this SKILL.md>/checklist.json .
+```
+
+It prints one JSON report, with one item in `entries` per checklist entry.
+Each item has the entry's `state` (`present`, `candidate`, `missing`,
+`unknown` or `manual`), the `evidence` behind it, and a `reason` when the
+state is `unknown` or `manual`. `--help` states the probe each `detect.kind`
+runs, and `--schema` the report's fields.
+
+| Exit | Do |
 |---|---|
-| `path` | Glob for the pattern |
-| `matches` | Grep `detect.in` for the regex |
-| `labels` | `gh label list`, compared per [audit.md](references/audit.md#labels-probes) |
-| `heading` | Read `detect.in` and look for the heading |
-| `board` | `gh project list` for the owner |
-| `release_age` | Check in [references/release-age.md](references/release-age.md#check) |
+| 0 | Take each entry's state from the report. Never re-run a probe by hand: a state you disagree with is a defect to report, not to override. A `manual` entry ran no probe: run the check its `reason` names, and its result is the entry's state |
+| 1 | **Stop.** Report the `error:` line: `git` is not installed |
+| 2 | **Stop.** Report its `error:` and `hint:` lines as a defect in this skill's command |
+
+A `gh` that is missing, fails or is not signed in stops nothing: the
+`labels` and `board` entries come back `unknown`, with `gh`'s error as the
+`reason`.
+
+A state is what the probe found, not whether the entry applies here. An
+entry whose precondition does not hold in this repo, such as
+`issue-template` and `area-labels` under a Jira tracker, is not applicable
+whatever its state: step 3 leaves it out of its count, step 5 offers nothing
+for it, and step 6 reports it nowhere.
 
 Read [references/audit.md](references/audit.md) for the entry flags, the
-`labels` rules, the `release_age` result, the project verification
+`labels` rules, the `release_age` check, the project verification
 discovery and the vision and conventions discovery.
 
-Check the plugins with `check-sdlc-plugins`'s `Check availability`, and
-ask it about `apptension-e2e-testing` as well: that plugin's `present` or
-`absent` picks the gate's E2E wording and approval item 7's first row. Its
-stop result (the harness cannot list its own skills) does not stop setup:
-report it in step 6, outside the groups, as a check that did not run. With
-`check-sdlc-plugins` missing from the session, report the same line and say
-`apptension-sdlc` has to be installed in this harness. A missing plugin is
-session state, fixed by whoever runs the session, so it never becomes an
-issue. Report it in step 6 on its own line with the line
-`check-sdlc-plugins`'s `Install path for this harness` returns, except
-`apptension-e2e-testing`, which the summary's E2E line reports. A missing
-plugin is not an escalation trigger and does not stop setup. Without
-`superpowers`, `dev-flow` runs reduced mode, a weaker process the operator
-should choose knowingly: say what it gives up, per `check-sdlc-plugins`.
-When step 3 escalates without `superpowers:brainstorming`, it stops anyway.
+Check whether `apptension-e2e-testing` is loaded in this session by
+checking whether its skills (`e2e-setup` among them) appear in the
+session's skill listing: `present` when they appear, `absent` when they
+do not or when the harness cannot list its skills. Installed but disabled
+counts as `absent`. That result picks the gate's E2E wording and approval
+item 7's first row; [references/e2e.md](references/e2e.md#install-path-for-this-harness)
+holds the per-harness install line. An absent optional plugin never stops
+setup and never becomes an issue.
 
-Done when every entry has a state and every prerequisite is checked.
+Done when every entry has a state and `apptension-e2e-testing`
+availability is checked.
 
 ## 3. Escalate, or continue
 
-Hand off to `superpowers:brainstorming` and stop when either holds, naming
-the one that tripped:
+Stop and hand off to a design conversation when either holds, naming the
+one that tripped:
 
 - **No git remote at all.** There is no host, tracker or board to bind.
-- **More than half the non-optional entries are `unknown`.** The audit
-  learned too little to act on. A `candidate` does not count.
+- **More than half the applicable non-optional entries are `unknown`.**
+  The audit learned too little to act on. A `candidate` does not count.
+  Count from `entries`, leaving out each entry step 6 rules not applicable:
+  the report's `escalation` field counts every entry.
 
-Without `superpowers:brainstorming` in the session, stop anyway: the
-escalation is the stop. Name the condition, hand over what the run learned
-(the values step 1 resolved and each checklist result, each named as what
-it is), and say the rest is a conversation, not an audit.
+Use a design or brainstorming skill in the session when present; otherwise
+start the conversation directly. The escalation is the stop: name the
+condition, hand over what the run learned (the values step 1 resolved and
+each checklist result, each named as what it is), and say the rest is a
+conversation, not an audit.
 
 These continue to step 4:
 
@@ -256,9 +284,11 @@ calls for one.
 
 ## 5. File one issue per gap
 
-An entry is eligible for an issue when it is `missing`, carries neither
-`writes:` nor `optional:`, and on `solo` is not `guest_filable: false`.
-Every other entry is reported in step 6.
+An entry is eligible for an issue when it applies in this repo, is
+`missing`, carries neither `writes:` nor `optional:`, and on `solo` is not
+`guest_filable: false`. An entry that does not apply, by step 2's rule, gets
+no issue, no candidate question, no installer question and no backlog line.
+Every other applicable entry is reported in step 6.
 
 1. **Dedup and draft.** List open `repo-setup` issues and draft each
    eligible entry's body, per [references/issues.md](references/issues.md).
@@ -313,9 +343,11 @@ path an item writes to [the run's file list](#the-runs-file-list).
    proposal returns to the gate. Leave the install uncommitted.
 7. When the E2E question was answered yes, set up E2E: read
    [references/e2e.md](references/e2e.md).
+8. When the hooks question was answered yes, turn the guardrail hooks on,
+   per [references/hooks.md](references/hooks.md#approval-item-8).
 
 Approval items 3 and 4 make no call against another tracker. Approval
-items 5, 6 and 7 write repo files under any tracker.
+items 5, 6, 7 and 8 write repo files under any tracker.
 
 On `no`, nothing happens, and the run goes to step 6.
 
@@ -337,7 +369,7 @@ bindings row, each in exactly one group:
 | Group | What it holds |
 |---|---|
 | Present | Entries the audit found, plus candidates the human confirmed |
-| Written | The bindings rows written, and to which file, plus the `.mcp.json` server entry, the site it points at, and the `.claude/settings.json` approval key where a Jira tracker released them. Then every path in [the run's file list](#the-runs-file-list), one per line, each machine-local path marked as staying on this machine |
+| Written | The bindings rows written, and to which file, plus the `.mcp.json` server entry, the site it points at, and the `.claude/settings.json` approval key where a Jira tracker released them. Then every path in [the run's file list](#the-runs-file-list), one per line, each machine-local path marked as staying on this machine. When approval item 8 wrote the overlay, its line carries the note [hooks.md](references/hooks.md#approval-item-8) gives |
 | Filed | Issues created, with their numbers |
 | Reported, not filed | Gaps that produced no issue: `optional:` entries found missing, entries `solo` held back, rows the human dropped or declined, and approved rows a missing `repo-setup` label kept from filing |
 | `unknown` | Entries whose probe did not run, and why, and separately the bindings rows step 1 could not resolve |
@@ -347,10 +379,8 @@ bindings row, each in exactly one group:
 The `e2e-scaffold` entry goes into no group: the summary's E2E line
 reports it.
 
-Report any missing prerequisite plugin outside the groups, with its
-install command. An `unknown` that never surfaces looks like a pass, and an
-unreported `optional:` gap or `solo` hold-back is one the repo never hears
-about.
+An `unknown` that never surfaces looks like a pass, and an unreported
+`optional:` gap or `solo` hold-back is one the repo never hears about.
 
 Before printing, run the orchestrator the gate released, when the `Task
 orchestrator` row names one: read
@@ -383,6 +413,7 @@ The list holds every path this run wrote, added as each write happens:
 | Approval item 2 | `.mcp.json` and `.claude/settings.json` |
 | Approval items 5 and 6 | Each path `code-review-setup`, `install-task-template`, release-age Configure, `draft-vision-and-conventions` and `setup-verification-maintenance` report writing |
 | Approval item 7 | Each path `e2e-setup` and `discover` report writing |
+| Approval item 8 | `.ai/sdlc/overlay.yaml` and `.claude/settings.json` |
 | The orchestrator | Each file `cezar-setup` reports writing |
 
 An installer's report is the source for its paths. A writer that left a
@@ -477,14 +508,10 @@ rows, so whatever the SDLC added since the last run surfaces as a gap:
 | The orchestrator configuration drifted from the bindings | Reconfigures it and reports which values moved ([orchestrator.md](references/orchestrator.md)) |
 | One of the gate's five rows is still `unknown` | Asks it again at the gate |
 | No suite bound in `### E2E bindings` | Asks the E2E question again, defaulting to no after a `not adopted` |
+| The guardrail hooks are not both on | Asks the hooks question again ([hooks.md](references/hooks.md)) |
 
 The landing offer then covers exactly what the re-run wrote. A re-run after
 a partial first run is how to resume one.
 
 Moving a bound repo onto Jira takes a hand edit to `Issue tracker` first,
 then the re-run: see [references/jira.md](references/jira.md#moving-a-bound-repo-onto-jira).
-
-The `dev-flow-bindings` entry probes `CLAUDE.md`, so a repo whose bindings
-went to `AGENTS.md` reports that entry `missing` on every run. The entry
-carries `writes:`, so nothing is filed and the write stays idempotent. Read
-that row against the target file step 4 chose before believing it.

@@ -1,6 +1,7 @@
 # Release age
 
-Read at step 2 for the `release_age` probe, at step 5 when the issue table
+Read at step 2 for the `release_age` entry, which the `setup audit`
+report leaves `manual` for you to check, at step 5 when the issue table
 holds `release-age`, and at approval item 5 when the operator chose `run`
 for it.
 
@@ -48,8 +49,13 @@ A manifest is a **workspace member** when a package root above it lists
 its directory in that root's `package.json` `workspaces` field, the
 `packages` list of the root's `pnpm-workspace.yaml`, or the `members` list
 of the root's `[tool.uv.workspace]` table. A member installs
-under that root's lockfile and setting, so the root covers it. A lockfile
-in a parent directory alone proves nothing: a nested `package.json` that
+under that root's lockfile and setting, so the root covers it. A list
+counts only under a root whose manager reads it: the `package.json`
+`workspaces` list under an npm, Yarn or Bun root, the
+`pnpm-workspace.yaml` list under a pnpm root, and the uv list under a uv
+root. A
+`package.json` beside only a `poetry.lock` lists members nobody installs
+there. A lockfile in a parent directory alone proves nothing: a nested `package.json` that
 no workspace list names installs on its own, and so does a nested
 `pyproject.toml`.
 
@@ -82,7 +88,9 @@ Facts the files do not show:
   root with a `[tool.uv]` table of its own takes nothing from a parent
   directory. User-level uv config lives on one machine and never counts.
 - Compare a floor as a version number, never as text: 0.10.0 is above
-  0.9.17. A range counts at the lowest version it allows.
+  0.9.17. A range counts at the lowest version it allows, except in
+  `packageManager`: Corepack reads that field as one exact `X.Y.Z`
+  version, so a range or a partial version there declares no floor.
 - Each setting takes its manager's other duration forms (Yarn `"1w"`,
   uv `"1 week"` or `"P7D"`): convert them to days. A uv `exclude-newer`
   holding a date instead of a duration freezes installs at that date. It

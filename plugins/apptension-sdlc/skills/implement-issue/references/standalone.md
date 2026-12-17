@@ -3,8 +3,8 @@
 Read before step 1 when `dev-flow` did not invoke this run.
 
 A standalone run asks at most one question before the draft PR is open:
-the execution method, before step 3, when the plan came from writing-plans
-and the mode is full.
+the execution method, before step 3, when a design-track plan splits into
+multiple independent tasks and the harness supports subagents.
 After that answer, a stop is a report, never a question: it ends the run
 with what stopped it and what the human does next.
 
@@ -15,6 +15,9 @@ with what stopped it and what the human does next.
 - A step that would stop and ask, such as step 3's `Branching model` rows:
   put the question in the report.
 - Step 6: a finding that blocks this issue. Stop and report it.
+- Step 6: a change that turns out to be a `One-way door` under a plan with
+  no rollback plan. Commit the work so far, leave the branch local, and
+  report what makes it one-way. The human runs `plan-issue` again.
 - Step 6: a micro change leaving its named surface, per
   [the promotion stop](#the-promotion-stop).
 - Step 7: a merge conflict you cannot resolve, or red verification after
@@ -29,6 +32,7 @@ with what stopped it and what the human does next.
 
 | Step | Standalone |
 |---|---|
+| 6 | Same-defect findings get no question and no fix. Each stays a finding, and its Left undone line ends `(same defect as the ticket)`, also when step 9's pre-PR review found it |
 | 8 | Skipped. Where the gate's first two conditions hold, Left undone reads "E2E tests: not run in an unattended implementation run" |
 | 10 | Nothing filed. Each step 6 finding is one Left undone line |
 

@@ -15,7 +15,8 @@ review trigger` when `Automated reviewer` is `unknown` and no row carried
 over. Ask `Board` also when a carried row names a project and no view:
 skip the project question and resolve the view. Ask
 `Automated review blocks merge` when step 1 left it `unknown`, or when an
-existing row differs from what step 1 read. Under Jira, add the Jira
+existing row differs from what step 1 read. Ask `Auto-merge` when the
+section has no `Auto-merge` row, or a blank one, and `Code host` is GitHub. Under Jira, add the Jira
 questions in [jira.md](jira.md#gate-questions).
 
 ```
@@ -55,6 +56,12 @@ issue is taken to a draft PR without holding your session open, on your own
 subscription, on this machine or a server you own. `cezar` is the orchestrator
 this SDLC supports; `none` leaves every issue worked in a live session, as now.
 (cezar / none, default none)
+Auto-merge: should a pull request that passes every check merge on its
+own? With on, the PR-checks loop arms GitHub's auto-merge on a pull
+request whose CI is green, whose automated review raised nothing blocking,
+whose review threads are resolved and which passes the auto-merge policy
+check, and takes it out of draft to do so. With off, every pull request
+stays in draft and a person merges it, as now. (on / off, default off)
 Manual review trigger: no automated review workflow runs here. If a reviewer
 reviews a pull request when someone posts a comment, such as `@codex review`,
 name that comment and the account its reviews come from. The PR-checks loop
@@ -67,7 +74,7 @@ leaves it `unknown`, reported on `Could not determine`. `Manual review
 trigger` is the exception: a named comment writes the row, and no answer
 leaves the row out. No question stops setup, and none is asked for a row
 step 1 resolved. The `Branching model` question warns about a stop in
-`implement-issue` step 3, a later process.
+`implement-issue`'s `Workspace`, a later process.
 
 When step 1 replaced a carried `CI provider` of `none` because it found
 CI configuration, print `CI provider: was none, now <provider>. A pull request
@@ -89,6 +96,37 @@ with unbounded answers. This one asks a preference with a known answer
 set, so it offers the options. A name outside the set is recorded verbatim,
 since the row is not Cezar-specific, and the gate says nothing can
 configure it yet.
+
+**`Auto-merge` is a closed choice too.** `on` or `off` writes the row,
+`| Auto-merge | <answer> |`, right after the `Automated review blocks
+merge` row, and no answer writes `off`, so a re-run does not ask again. A
+carried-over row with a value is never asked about or changed, whatever it
+reads.
+
+When the row reads `on`, carried over or just answered, print the
+[readiness read](detect.md#auto-merge-readiness) before the approve
+prompt. A row reading `on` with every check passing prints one line:
+
+```
+Auto-merge: on. GitHub can auto-merge into <branch>.
+```
+
+Otherwise print each check that did not pass, its `fix` line for a
+failure, or its `detail` for an `unknown`:
+
+```
+Auto-merge: on, but the PR-checks loop will not arm until these pass:
+  - Allow auto-merge is off. Turn on Allow auto-merge in the repository's
+    Settings → General → Pull Requests (needs a repository admin)
+  - Automated review blocks merge reads no. Require conversation
+    resolution on <branch>, then rerun setup
+```
+
+With the integration branch `unknown`, print `Auto-merge: on, but setup
+could not check whether GitHub can auto-merge, because the branching model
+is unknown.` The row is written as answered either way: the PR-checks loop
+checks the same things before it arms, and a failing check leaves the pull
+request in draft for a person to merge.
 
 **`none` is an answer.** Answering `none` writes `none`. It dispatches
 nothing, like `unknown`, but `unknown` brings the question back on every
@@ -130,6 +168,11 @@ Apply every change below whose condition holds:
 
 The question returns on every run until a suite is bound, and a
 `not adopted` row sets its default to no.
+
+### The hooks question
+
+Ask it, or print that the hooks are on, per
+[hooks.md](hooks.md#the-question).
 
 ### Resolving the board view
 
@@ -222,8 +265,8 @@ Every row carries `repo-setup` beside its area label: dedup and every
 re-run key on it.
 
 **Every gate variant names every write it releases**, in the order they
-are written: bindings, issues, E2E scaffold, orchestrator. A new variant
-inherits the rule.
+are written: bindings, issues, E2E scaffold, guardrail hooks,
+orchestrator. A new variant inherits the rule.
 
 | Effect | Named when |
 |---|---|
@@ -231,6 +274,7 @@ inherits the rule.
 | Issues | The tracker is GitHub Issues |
 | Orchestrator | The `Task orchestrator` row names a supported orchestrator and this machine is not configured to what the bindings derive. That covers the developer who just answered and every later clone |
 | E2E scaffold | The E2E question was answered yes |
+| Guardrail hooks | The hooks question was answered yes. [hooks.md](hooks.md#the-question) holds its sentence |
 
 The orchestrator sentence never says *because you named Cezar*: most
 readers cloned a repo where someone else did. A `none`, `unknown` or
@@ -296,10 +340,11 @@ Write the CLAUDE.md table? (yes / no, default yes)
 ```
 
 Under Jira the prompt also names the server entry, per
-[jira.md](jira.md#the-bindings-only-prompt). The orchestrator and E2E
-effects apply on the same terms as the GitHub variant, and the question
-names each one that applies: `Write the CLAUDE.md table and configure
-Cezar?`, `Write the CLAUDE.md table and set up E2E?`, or both.
+[jira.md](jira.md#the-bindings-only-prompt). The orchestrator, E2E and
+guardrail hooks effects apply on the same terms as the GitHub variant, and
+the question names each one that applies, such as `Write the CLAUDE.md
+table and configure Cezar?` or `Write the CLAUDE.md table, set up E2E and
+turn on the guardrail hooks?`.
 
 `yes` runs the effects named, and no `gh` call goes to the tracker: not
 the label create, not an issue. `no` writes nothing. There is no `edit`:

@@ -1,10 +1,8 @@
 # Read the state
 
-Read when a caller needs whether an issue is open, the pull requests that
-close it, or its card's Status on the board: `run-preflight`'s open-ticket
-check, `refine-scope` settling the ticket's state, or
-`audit-agent-readiness` checking a bug that agent instructions cite. For the
-body, comments and images, run [Read the ticket](read-the-ticket.md).
+Read whether an issue is open, the pull requests that close it, and its
+card's Status on the board. For the body, comments and images, run
+[Read the ticket](read-the-ticket.md).
 
 ```bash
 uv run --project "$T" sdlc-tools ticket state <ref>

@@ -35,7 +35,8 @@ Done when the body answered the question, or the question goes on.
 
 Ask one product question at a time, and wait for each answer. Name what the
 ticket leaves open, quote the words, and offer the readings: the proposal
-and the alternative the slate gave it, and any other the ticket suggests:
+and the alternative the slate gave it, and any other the ticket suggests.
+Give each Agent context claim line the slate gave the decision with it:
 
 > Terms defined: "venue" and "partner" both appear, and the partner page is
 > the venue's page. Can a user follow a venue that is not a partner, or are
@@ -60,16 +61,20 @@ Done when the answer is on the list and with the caller.
 1. Post one comment through the tracker skill's `Post a comment`. It stays
    fully visible, with no `<details>` block. It holds every question being
    sent back with the readings offered, and every other question on the
-   slate left undecided, each on its own line. It also lists every product
-   question the human already decided in this run, each with its answer,
-   because the run ends with no plan and the answers would otherwise be
-   lost. The scope owner confirms each one into the body. It names the
-   scope owner as the one who answers.
+   slate left undecided, each on its own line, with each Agent context
+   claim line the slate gave it, so the scope owner sees what the code
+   does. It also lists every product question the human already decided
+   in this run, each with its answer and its claim lines, because the run
+   ends with no plan and the answers would otherwise be lost. The scope owner confirms each one into the body. It
+   [mentions the scope owner](marker.md#mention-the-owner) as the one who
+   answers.
 2. Under `dev-flow`, `plan-issue` assigned the dev and moved the card to
    `In progress`. Invoke the tracker skill's `Unassign me`.
-3. Invoke the tracker skill's `Move the ticket` to `Backlog`. A standalone
-   `plan-issue` run assigned nobody, so it skips step 2 and still moves the
-   card, because a card in `Ready` says an open question is not there.
+3. Invoke the tracker skill's `Move the ticket` to `Backlog`. On GitHub,
+   use `sdlc-tools board move <ref> backlog`, not `gh project item-edit`.
+   A standalone `plan-issue` run assigned nobody, so it skips step 2 and
+   still moves the card, because a card in `Ready` says an open question is
+   not there.
 4. End the run: cut no branch, make no commit, write no plan, and leave
    `implement-issue` unstarted. A stop at step 2 or 3 is reported, and the
    run still ends.

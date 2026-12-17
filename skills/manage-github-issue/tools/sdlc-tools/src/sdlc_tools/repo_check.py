@@ -3,13 +3,77 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
+from .bindings import read_bindings, repo_root
 from .cliargs import parse
 from .errors import ToolError
 
-ALLOWED_UNTRACKED = ("docs/superpowers/specs/", "docs/superpowers/plans/", ".superpowers/")
+DEFAULT_WORKING_PATHS = ("docs/specs/", "docs/plans/")
+_BACKTICK = re.compile(r"`([^`\n]+)`")
+_TRACKED = re.compile(r"(?<!not\s)(?<!never\s)\btracked\b", re.IGNORECASE)
+
+
+def _normalize_dir_prefix(raw: str) -> str | None:
+    token = raw.strip().strip("`(),;")
+    if (
+        not token
+        or "://" in token
+        or any(ch in token for ch in "*?[]")
+        or token.startswith(("/", "~"))
+    ):
+        return None
+    while token.startswith("./"):
+        token = token[2:]
+    if not token or token in (".", ".."):
+        return None
+    parts = PurePosixPath(token).parts
+    if not parts or any(part in ("..", "/") for part in parts):
+        return None
+    if "/" not in token and not token.startswith("."):
+        return None
+    return "/".join(parts) + "/"
+
+
+def _extract_binding_paths_and_prose(raw: str) -> tuple[tuple[str, ...], str]:
+    paths: list[str] = []
+    has_backtick_paths = False
+
+    def _take_backtick(match: re.Match[str]) -> str:
+        nonlocal has_backtick_paths
+        prefix = _normalize_dir_prefix(match.group(1))
+        if prefix:
+            has_backtick_paths = True
+            if prefix not in paths:
+                paths.append(prefix)
+            return " "
+        return match.group(0)
+
+    remainder = _BACKTICK.sub(_take_backtick, raw)
+    prose_tokens: list[str] = []
+    for tok in remainder.split():
+        prefix = _normalize_dir_prefix(tok)
+        if prefix:
+            if not has_backtick_paths and prefix not in paths:
+                paths.append(prefix)
+            continue
+        if "://" in tok:
+            continue
+        prose_tokens.append(tok)
+    return tuple(paths), " ".join(prose_tokens)
+
+
+def allowed_untracked(repo: Path) -> tuple[str, ...]:
+    bindings = read_bindings(repo_root(repo))
+    raw = bindings.value("Specs and plans")
+    if not raw or bindings.is_unknown("Specs and plans"):
+        return DEFAULT_WORKING_PATHS
+    paths, prose = _extract_binding_paths_and_prose(raw)
+    if _TRACKED.search(prose):
+        return ()
+    return paths
 
 
 def _git(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -22,6 +86,7 @@ def _git(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
 
 def changes(repo: Path) -> list[dict[str, str]]:
     out = _git(repo, "status", "--porcelain=v1", "-z", "--untracked-files=all").stdout
+    allowed = allowed_untracked(repo)
     entries = out.split("\0")
     found: list[dict[str, str]] = []
     i = 0
@@ -33,7 +98,7 @@ def changes(repo: Path) -> list[dict[str, str]]:
         status, path = entry[:2], entry[3:]
         if status[0] in "RC":
             i += 1  # the rename's source path follows
-        if status == "??" and path.startswith(ALLOWED_UNTRACKED):
+        if status == "??" and path.startswith(allowed):
             continue
         found.append({"status": status, "path": path})
     return found
@@ -57,8 +122,9 @@ Arguments:
   <repo>  A path inside the repository. Default: the current directory.
 
 Clean means no change and no untracked file, except untracked files under
-docs/superpowers/specs/, docs/superpowers/plans/ and .superpowers/. A dirty
-tree is not fetched.
+the repo's untracked `Specs and plans` binding paths, or `docs/specs/` and
+`docs/plans/` when that binding is absent or `unknown`. A dirty tree is
+not fetched.
 
 Output:
   JSON on stdout:

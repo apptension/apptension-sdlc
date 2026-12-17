@@ -1,0 +1,26 @@
+{
+  "description": "Opt-in guardrail and context hooks for Claude Code and Codex. Each stays silent until the repo turns it on under hooks: in .ai/sdlc/overlay.yaml.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          { "type": "command", "command": "uv run --quiet --project \"${CLAUDE_PLUGIN_ROOT}/tools/sdlc-tools\" sdlc-tools hook guard --harness claude", "timeout": 30 }
+        ]
+      },
+      {
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit|apply_patch",
+        "hooks": [
+          { "type": "command", "command": "uv run --quiet --project \"${CLAUDE_PLUGIN_ROOT}/tools/sdlc-tools\" sdlc-tools hook guard --harness claude", "timeout": 30 },
+          { "type": "command", "command": "uv run --quiet --project \"${CLAUDE_PLUGIN_ROOT}/tools/sdlc-tools\" sdlc-tools hook context --harness claude", "timeout": 30 }
+        ]
+      },
+      {
+        "matcher": "Read",
+        "hooks": [
+          { "type": "command", "command": "uv run --quiet --project \"${CLAUDE_PLUGIN_ROOT}/tools/sdlc-tools\" sdlc-tools hook context --harness claude", "timeout": 30 }
+        ]
+      }
+    ]
+  }
+}

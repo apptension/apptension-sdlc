@@ -1,7 +1,6 @@
 # Move the ticket
 
-Read when a caller moves the ticket to `In progress`, `Ready`, `In review`
-or `Backlog`.
+Move the ticket to `In progress`, `Ready`, `In review` or `Backlog`.
 
 The stage is `In progress`, `In review`, `Ready` or `Backlog`. `Tracker
 statuses` decides the move.

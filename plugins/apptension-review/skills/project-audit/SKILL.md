@@ -1,6 +1,7 @@
 ---
 name: project-audit
 description: Use when the user wants a full audit of the project's current state — runs the code-review methodology over the whole codebase and the infra-review audit in parallel, scores each area 0–100, and writes one combined, versioned report to .apptension-audit/. Trigger on intent like "audit the project", "project health check", "full audit", "how healthy is this repo", "run an audit" — NOT for reviewing a specific changeset or PR (that's code-review) or infra-only questions (that's infra-review).
+disable-model-invocation: true
 ---
 
 # Project audit
@@ -72,20 +73,21 @@ dispatch, and pass those absolute paths in the prompts.
 ### Code auditor prompt
 
 Tell the subagent to read the sibling `code-review` SKILL.md (absolute
-path) and apply its **Steps 2–5 methodology**: the six scored areas
+path) and apply its methodology from `Read project conventions` through
+`Collect findings`: the six scored areas
 (code quality, security, performance, correctness & logic, testing,
 documentation), the severity vocabulary 🔴 critical / 🟡 warning /
 🟢 suggestion / ℹ️ note, and its findings structure. When the codebase
-includes user-facing UI, also apply `code-review` area **4g Product
-experience** during the review — but **bucket every 4g finding under
-`code-quality`** in `findings_summary` (do not invent a seventh summary
+includes user-facing UI, also apply `code-review`'s `Product experience`
+area during the review — but **bucket every Product experience finding
+under `code-quality`** in `findings_summary` (do not invent a seventh summary
 key). Project-audit scoring stays at six code areas so reports remain
 comparable across versions. **Skip** its target-resolution, PR-posting,
 and output-offering steps — those are changeset/interaction machinery,
 not part of a whole-project audit.
 
-- **Full mode:** review the entire codebase, excluding the
-  generated/lock files listed in `code-review`'s Step 1 and the
+- **Full mode:** review the entire codebase, excluding the generated/lock
+  files listed in `code-review`'s `Gather the diff and file list` and the
   `.apptension-audit/` directory.
 - **Incremental mode:** review `git diff <baseline-commit>..HEAD` per
   the same methodology, **and** re-verify every code finding in the
@@ -122,16 +124,16 @@ Tell the subagent to read the sibling `infra-review` SKILL.md
 run every time, never incremental. Additionally, bucket every severity
 finding into exactly one of five areas:
 
-- `iac` — its category 5b (Infrastructure as Code quality),
-- `twelve-factor` — its category 5c (12-factor compliance),
-- `cicd` — its category 5d (CI/CD pipeline),
-- `environments-secrets` — its category 5e (environments & secrets),
-- `observability` — its category 5f (observability & operations).
+- `iac` — its `Infrastructure as Code quality` category,
+- `twelve-factor` — its `12-factor compliance` category,
+- `cicd` — its `CI/CD pipeline` category,
+- `environments-secrets` — its `Environments & secrets management` category,
+- `observability` — its `Observability & operations` category.
 
 The 12-factor scorecard stays in the report exactly as `infra-review`
 renders it. For the summary block, each violated or partial factor
 surfaces as **one severity finding** under `twelve-factor`, at the
-severity `infra-review`'s Step 6 already assigns (e.g. partial
+severity `infra-review`'s `Severity classification` already assigns (e.g. partial
 compliance on an important factor = 🟡), so every area reports plain
 severity counts in the uniform format.
 
@@ -168,7 +170,7 @@ run to run:
   surviving areas and labeled "(partial)". Never fabricate scores.
 
 The area count is 11: six code areas + five infra areas. Product
-experience (code-review 4g) is reviewed when UI is present but is not
+experience (a `code-review` area) is reviewed when UI is present but is not
 a twelfth score row — those findings roll into `code-quality`. Never
 adjust the weights ad hoc to make a score look right. Never add
 `findings_summary` keys beyond the eleven listed in the return

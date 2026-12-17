@@ -1,7 +1,7 @@
 # Find the server
 
-Read when choosing which Jira tool entry to call, when proving the
-credential, or when a Jira call fails or the server exits.
+Pick the Jira tool entry to call, prove its credential, and handle a failed
+Jira call or a server that exits.
 
 The server is `lean-jira-mcp`, authenticated by an Atlassian API token. It
 is needed only when the `Issue tracker` binding names Jira. To write or

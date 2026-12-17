@@ -16,14 +16,13 @@ ticket.
   conventions and installs Playwright. Omit the path to set up the
   current repo.
 
-  The plugin bundles a Playwright MCP server (`npx @playwright/mcp@latest
+  The plugin bundles a Playwright MCP server (`npx @playwright/mcp@<version>
   --headless --isolated`) so selector verification works wherever the plugin
   is installed. If you already run your own Playwright MCP server, `setup`
   detects it (in your Claude Code, Cursor, or Codex config) and, on Claude
   Code, offers to disable the bundled one so exactly one runs — your own. The
-  bundled server tracks `@latest` deliberately: the plugin is not re-released
-  per `@playwright/mcp` publish, and at `0.0.x` npm version ranges collapse to
-  an exact pin.
+  bundled server pins an exact `@playwright/mcp` release at least 7 days old,
+  and a new plugin release moves the pin forward.
 
   The scaffolded config splits every browser/resolution/device project in
   two: `<name>` (granular, one behaviour per spec) and `<name>-smoke`

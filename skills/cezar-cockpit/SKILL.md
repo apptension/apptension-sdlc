@@ -1,6 +1,7 @@
 ---
 name: cezar-cockpit
 description: Use when opening the Cezar cockpit for the repo it is configured in — finding an already-running cockpit and returning this project's URL rather than starting a second one. Trigger on intent like "open Cezar", "start the cockpit", "show me the dispatched tasks", "where is that run".
+disable-model-invocation: true
 ---
 
 # Opening the Cezar cockpit

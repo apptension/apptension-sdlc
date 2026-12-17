@@ -4,117 +4,98 @@ Read at step 9 on the design and direct tracks, after step 7 meets its
 verification bar and step 8's additions (if any) are committed, and before
 pushing. The micro track skips this sub-step.
 
-Run one full-diff review on `git diff origin/<integration branch>...HEAD`
-before pushing and opening the draft pull request. Step 7 committed the
-implementation and merged `origin/<integration branch>`, and step 9
-committed anything step 8 added, so `HEAD` holds the complete tree the
-pull request will carry.
+This run decides when the review happens, what the reviewer gets, and what
+happens to its findings. The **review skill** decides how the review is
+done: the skill the bindings' optional `Code review skill` row names, or
+`review-change` when the row is absent.
 
-This review runs once per implementation pass. A later re-verification at
+The review runs once per implementation pass. A later re-verification at
 step 10 after a clean base-branch merge skips repeating it. A step 10
 merge that resolves conflicts runs one pre-PR review on the resolved tree
 after step 7's re-verification (and any step 8 E2E spec rerun when
 conflict resolution changed behaviour or specs) and before the post-merge
 push.
 
-## Inputs to hand the reviewer
+## 1. Build the review request
 
-Gather these before starting the review:
+Step 7 committed the implementation and merged
+`origin/<integration branch>`, and step 9 committed anything step 8 added,
+so `HEAD` holds the complete tree the pull request will carry. Run
+`overlay match --diff origin/<integration branch>` per
+[overlay.md](overlay.md), then gather:
 
-- the diff target: `git diff origin/<integration branch>...HEAD` and
-  `git log --oneline origin/<integration branch>..HEAD`;
-- the ticket's title, body, and acceptance criteria;
-- `REVIEW.md` at the repository root, when present;
-- the repository's convention file (`CLAUDE.md`, `AGENTS.md`, or
-  `GEMINI.md`) for generated paths and repository rules.
+| Field | Value |
+|---|---|
+| Base | `origin/<integration branch>` |
+| Ticket | Its title, body and acceptance criteria |
+| Reversibility tier | The plan's tier, and its rollback plan when it has one |
+| Overlay | The match output, with the text of each brief and why note it lists |
+| Protected paths | One row per changed path in the output's `protected`: the path, its pattern, and the approval this session recorded for it (the human's words), or `none` |
+| Why-note reopenings | Each why note the human agreed in this session to reopen, with how its `reopenWhen` condition holds |
 
-When `REVIEW.md` exists at the repository root, its focus areas,
-exclusions, and severity thresholds apply on top of the review procedure
-below.
+A field with no source reads `none`, such as Overlay in a repo with no
+`.ai/sdlc/overlay.yaml`.
 
-## Execution ladder
+Done when every field holds a value or `none`.
 
-Pick the first tier this session supports. When a tier fails to run or
-returns unusable output, fall through to the next tier so the review still
-happens.
+## 2. Run the review skill
 
-| Tier | Mechanism | Rules |
-|---|---|---|
-| 1 | Read-only worker on a different model or provider | Prefer a shared workspace over a fresh clone or worktree so it reads this checkout without reinstalling dependencies. Tell the worker to edit no files, run no mutating commands, and return findings only. After it returns, check `git status` is clean; discard any unintended edits before triaging findings |
-| 2 | Fresh subagent | Dispatch a read-only subagent in this session with the inputs above and the review procedure below |
-| 3 | Inline self-review | Run the review procedure directly in this session |
+Invoke the review skill by name with the request. When the
+`Code review skill` row names a skill this session does not have, invoke
+`review-change` instead, and add the line
+`pre-PR review → review-change (<named skill> not installed)` to the pull
+request's Verification field.
 
-## Review procedure
+The result must carry an edge-case grid with every mechanism marked on
+all four `check-edge-cases` axes, a verdict on each why note the request's
+Overlay lists (`kept`, `reopened`, or `undone`, which is Blocking), and
+every finding graded **Blocking** or **Non-blocking** with `path:line`.
+A `reopened` verdict on a note the request's Why-note reopenings does not
+list counts as missing. A result missing any of these goes back to
+the review skill once, naming what is missing. Still missing, run
+`review-change` on the same request and use its result.
 
-Pass these instructions to the reviewer, or follow them inline at tier 3:
+Then hold the Protected paths rows yourself: each row with approval
+`none` is a Blocking finding, whatever the result says.
 
-1. Read `git diff origin/<integration branch>...HEAD` and
-   `git log --oneline origin/<integration branch>..HEAD`.
-2. Drop excluded files before reading: lock files (`*.lock`,
-   `package-lock.json`), files carrying `@generated` markers or marked
-   `linguist-generated` in `.gitattributes`, build output directories
-   (`dist/`, `build/`, `node_modules/`), and every path the repository's
-   convention file names as generated or never hand-edited.
-3. For each remaining changed file, read the full file around the changed
-   hunks, plus imported definitions or callers when correctness depends on
-   them. Never judge hunks in isolation.
-4. Check every changed file across five areas, applying `REVIEW.md` on top
-   when present:
-   - **Correctness and logic:** edge cases, null or empty or boundary
-     inputs, error handling, concurrency, type narrowing, contract
-     consistency, and whether the diff satisfies every acceptance
-     criterion on the ticket.
-   - **Security and safety:** injection, unvalidated boundary inputs,
-     authentication or authorization checks, hardcoded secrets, and unsafe
-     path or shell handling.
-   - **Tests:** new code paths and failure cases covered, assertions
-     proving behaviour rather than mere execution.
-   - **Documentation claims:** verify every path, command, flag, and
-     described mechanism in changed docs against the reviewed tree; flag
-     changed lines that present a missing path, command, or mechanism as
-     existing behaviour unless explicitly marked not built yet.
-   - **Repository rules:** conventions in `REVIEW.md` and the repository's
-     convention file.
-5. Group findings into **Blocking** (actionable defects introduced or
-   exposed by the diff, unmet acceptance criteria, or violations of
-   `REVIEW.md`'s blocking bar) and **Non-blocking** (minor improvements,
-   nits, or out-of-scope observations). Skip style preferences the linter
-   enforces and speculative concerns with no concrete failure mode. Give
-   each finding `path:line`, what breaks, and why it matters.
+Done when a result has a complete grid, a verdict on each why note and
+graded findings, and every unapproved protected row and every `undone`
+why note is among its Blocking findings.
 
-## Verify and triage the feedback
+## 3. Act on the findings
 
-Never apply review findings blindly. If this session has a skill for
-handling code review feedback, or `REVIEW.md` defines grading and deferral
-rules, follow them while keeping the verification bar below. Otherwise
-apply these rules directly:
+Findings come back verified. Before changing code for one, still read
+the cited lines.
 
-1. **Verify every finding against the tree and the ticket.** Read the
-   cited file and lines. Confirm the defect is real and introduced or
-   exposed by this branch. Drop false positives and speculative nits with
-   a one-line reason in session notes.
-2. **Fix confirmed blockers in scope, and their class.** For each
-   confirmed blocking finding, check whether the same defect class appears
-   anywhere else in this branch's touched code and fix every instance
-   together, test-first where the change is testable.
+1. **Fix confirmed blockers in scope, and their class.** For each Blocking
+   finding, check whether the same defect class appears anywhere else in
+   this branch's touched code, and fix every instance together,
+   test-first where the change is testable. Clear a Blocking finding on
+   an unapproved protected path by restoring the path, or, under
+   `dev-flow`, by the human's approval asked per
+   [overlay.md](overlay.md#protected-paths).
+2. **Clear each doc contradiction.** A finding marked `doc contradiction`
+   names a doc line the branch adds or changes that states its broken
+   behaviour as working. Fix the code, so the doc line holds, or change
+   the doc line, so it states the behaviour the code has. When a
+   generator writes that line, change its source and regenerate. After a
+   doc-line fix, the finding goes to Left undone as Non-blocking.
 3. **Commit and re-verify.** Commit the review fixes by step 9's
    convention, then re-run step 7's verification commands, the optional
    `Verification skill` when behaviour changed, and any step 8 E2E specs
    that ran when behaviour or specs changed. Step 7's verification bar
    still holds.
-4. **Record confirmed non-blocking and out-of-scope findings.** Carry each
-   confirmed non-blocking or out-of-scope finding into step 10's
+4. **Record Non-blocking findings.** Carry each one into step 10's
    `Left undone` field instead of widening the diff. An unrelated defect
    in untouched code may also join step 6's `Findings` list when it
    warrants a follow-up ticket.
 
 Stop after this single review pass: fixing confirmed blockers and
-re-verifying completes the review without starting another review loop.
-Only a later step 10 merge that resolves conflicts runs a fresh review of
-the resolved tree.
+re-verifying completes the review without starting another review. Only a
+later step 10 merge that resolves conflicts runs a fresh review of the
+resolved tree.
 
-Done when one review pass ran through the highest available tier, every
-finding was verified against the code, every confirmed blocker and its
-same-class siblings in touched code are fixed, committed and re-verified
-under step 7's bar, and every confirmed non-blocking finding is recorded
-for step 10's `Left undone`.
+Done when one review pass returned a complete result, every Blocking
+finding and its same-class siblings in touched code are fixed, committed
+and re-verified under step 7's bar, every doc contradiction is cleared,
+and every Non-blocking finding is recorded for step 10's `Left undone`.

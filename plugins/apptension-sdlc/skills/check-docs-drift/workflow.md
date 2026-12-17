@@ -29,13 +29,20 @@ as present.
    the pull request opens, so it misses skill and prompt files merged since.
 4. Pre-creates the verdict file: line 1 `FAIL`, line 2 a fixed default
    explanation.
-5. Fetches the PR context into files: `gh pr view --json
-   title,body,number,files` into `meta.json`, and
-   `gh pr diff --allow-escape-sequences` into `diff.patch`. Without that
-   flag `gh` exits non-zero on any diff carrying a terminal control byte.
-   When GitHub refuses the whole diff for size, the per-file endpoint
-   supplies the patches, the judged paths first, cut at a line cap, with
-   a note at the top saying so.
+5. Fetches the PR context into files. `meta.json` holds the title, body
+   and number from `gh pr view --json title,body,number`, and the file
+   list from `gh api --paginate
+   "repos/<owner>/<repo>/pulls/<N>/files?per_page=100"`, which returns up
+   to 3000 files. `gh pr view --json files` stops at 100, so a large PR
+   would hide files from the provider. `gh pr diff
+   --allow-escape-sequences` goes into `diff.patch`. Without that flag
+   `gh` exits non-zero on any diff carrying a terminal control byte. When
+   GitHub refuses the whole diff for size, the same per-file response
+   supplies the patches, cut at a line cap, with a note at the top saying
+   so. Hand-written files in the judged paths come first, then generated
+   files in those paths, then the rest, so neither a generated file
+   outside the judged paths nor a generated copy inside them pushes a
+   hand-written change past the cut.
 6. Runs the provider.
 7. Enforces the verdict, below.
 
@@ -114,8 +121,10 @@ verdict file:
 **Self-edit exception.** The Claude action refuses to run on a PR that
 edits its own workflow file, so that PR always ends with no verdict.
 When the PR's changed files include the workflow file, the enforce step
-warns that the docs were not judged and exits 0. A failed lookup of the
-changed files counts as "not included". The exception covers no verdict
+warns that the docs were not judged and exits 0. It reads the changed
+files from the same paginated per-file endpoint, so the workflow file
+counts past the hundredth file. A failed lookup of the changed files
+counts as "not included". The exception covers no verdict
 only; a judged `FAIL` always fails. A PR that edits the workflow
 alongside a real undocumented change passes unjudged, and a human
 reviewer is the backstop. The Codex path runs on such a PR and gets a

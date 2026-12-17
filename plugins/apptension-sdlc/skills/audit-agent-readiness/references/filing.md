@@ -45,7 +45,8 @@ In order:
    from the finding's problem. GitHub: `manage-github-issue`'s `Search
    open issues` with the keywords. Jira: `jira_search`
    with `project in (<every recorded key>) AND statusCategory != Done AND
-   text ~ "<keywords>"`. A match: show it, and offer a comment on it in
+   text ~ "<keywords>"`, passing `nextCursor` back as `cursor` until
+   `isLast` is true. A match: show it, and offer a comment on it in
    place of a new issue. The comment takes a yes of its own, and goes to
    the tracker by name: GitHub, `manage-github-issue`'s `Post a comment`,
    as a note on a duplicate issue; Jira, `manage-jira-ticket`'s `Post a

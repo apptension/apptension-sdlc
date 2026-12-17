@@ -71,7 +71,8 @@ Everything the run needs is in the files above.
 4. **Coverage**, when step 3 is yes. Do the diff's doc edits leave a
    reader of the bound docs with an accurate picture of the new
    behaviour, everywhere the docs state the changed value? A token edit
-   is not coverage.
+   is not coverage. The checkout holds the docs before this PR, so judge
+   a page the diff edits by the wording the diff leaves.
 5. **Invention**, whenever the diff touches the bound docs, whatever
    step 3 found. Does every path, command, or stage the added prose names
    as present exist after this PR? Present means it Globs in the

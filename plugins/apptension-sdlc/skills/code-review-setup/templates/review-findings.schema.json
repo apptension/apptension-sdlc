@@ -32,11 +32,12 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["issue", "criterion", "status", "evidence", "note"],
+        "required": ["issue", "criterion", "status", "basis", "evidence", "note"],
         "properties": {
           "issue": { "type": "integer", "minimum": 1 },
           "criterion": { "type": "string", "minLength": 1 },
           "status": { "type": "string", "enum": ["evidenced", "not_evidenced"] },
+          "basis": { "type": "string", "enum": ["changed_files", "unchanged_files", "pr_body"] },
           "evidence": {
             "type": "array",
             "items": { "type": "string", "minLength": 1 }

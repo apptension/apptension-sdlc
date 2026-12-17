@@ -1,0 +1,15 @@
+  # Standalone acceptance-criteria check for repos reviewed by external apps.
+  # Starts when the CI jobs in needs finish, on any outcome, and updates the
+  # advisory <!-- criteria-check --> comment without running code review.
+  criteria-check:
+    name: Acceptance Criteria Check
+    needs: %%CI_NEEDS%%
+    if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    uses: %%CRITERIA_USES%%
+    secrets:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}

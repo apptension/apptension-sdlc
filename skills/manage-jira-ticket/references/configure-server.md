@@ -1,7 +1,7 @@
 # Configure the server
 
-Read when composing the repo's Jira server entry (`setup` step 4), or when
-a human configures the server in their own harness.
+Configure the repo's Jira server entry, or the entry in a human's own
+harness.
 
 The server splits across two owners:
 

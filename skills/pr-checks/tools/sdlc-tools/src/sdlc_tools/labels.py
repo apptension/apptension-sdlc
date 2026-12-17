@@ -41,6 +41,10 @@ class Handoff:
     missing_parts: list[int] = field(default_factory=list)
 
 
+# What `when` returns for a time it cannot read: earlier than any real comment.
+UNKNOWN_TIME = datetime.min.replace(tzinfo=UTC)
+
+
 def when(stamp: str) -> datetime:
     """A comment's creation time, from GitHub's `...Z` or Jira's `...+0100` form."""
     text = stamp.strip().replace("Z", "+00:00")
@@ -49,7 +53,7 @@ def when(stamp: str) -> datetime:
     try:
         moment = datetime.fromisoformat(text)
     except ValueError:
-        return datetime.min.replace(tzinfo=UTC)
+        return UNKNOWN_TIME
     return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
 
 

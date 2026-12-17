@@ -13,7 +13,8 @@ what CI already catches.
 ## What's inside
 
 - `code-review` skill — methodical review of a changeset or PR across
-  seven quality areas (including **4g. Product experience** for UI);
+  eight quality areas (including **4g. Product experience** for UI and
+  **4h. Rollback safety**);
   prints findings in-session and can post as a GitHub PR review with
   inline comments via `gh`.
 - `infra-review` skill — repo-level audit of infrastructure, IaC

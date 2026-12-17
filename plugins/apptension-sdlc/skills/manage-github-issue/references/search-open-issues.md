@@ -1,8 +1,6 @@
 # Search open issues
 
-Read when a caller looks for open issues before it files: `setup` and
-`audit-agent-readiness` finding issues their marker already names, and
-`log-friction` and `audit-agent-readiness` searching for a duplicate.
+Search a repository's open issues by label, keywords, or both.
 
 The caller passes `<owner>/<repo>` and a label, keywords, or both:
 

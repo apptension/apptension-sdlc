@@ -1,51 +1,50 @@
 # Audit
 
-Read at step 2, for the probes that need more than the probe table, and at
-step 5 for the candidate questions.
+Read at step 2, for what the `setup audit` report's states mean and the
+discoveries that go past a probe, and at step 5 for the candidate
+questions.
 
 ## Entry flags
 
-Read every flag off the entry in `checklist.json`. An entry added later is
-decided by what it declares.
+The report copies each entry's flags into its `flags` field, and has
+already applied `confirm`. An entry added later is decided by what it
+declares.
 
 | Flag | Effect |
 |---|---|
-| `confirm: true` | A probe hit resolves to `candidate`, never `present`. A miss is `missing`, as for any entry. See [Candidates](#candidates) |
+| `confirm: true` | The report gives a probe hit as `candidate`, never `present`. A miss is `missing`, as for any entry. See [Candidates](#candidates) |
 | `writes: true` | A gap is fixed in place, never filed: at step 4 for the bindings table, at [Set up E2E](e2e.md) for `e2e-scaffold` |
 | `optional: true` | Absence is reported under `Reported, not filed`, never filed |
 | `guest_filable: false` | On step 0's `solo` answer, the gap is held back from the issue table and reported under `Reported, not filed`. An entry that omits the key is guest-filable. Entries carrying `writes:` or `optional:` never produce an issue and carry no `guest_filable` |
 
-`unknown` is its own state. A probe that did not run (for example a
-`labels` probe with `gh` unauthenticated) learned nothing, and recording it
-as `missing` files a bogus issue.
+`unknown` is its own state, with the report's `reason` naming why. A probe
+that did not run (for example a `labels` probe with `gh` unauthenticated)
+learned nothing, and recording it as `missing` files a bogus issue.
 
 ## `labels` probes
 
-Read `detect.min_count` first.
-
 **With `min_count: N`**, the question is whether the repo has an area
-taxonomy of its own. `present` when the repo has at least N labels that
-classify issues by area of work, `missing` otherwise. `detect.labels` is
-the declaring repo's own set, an example of a taxonomy's shape and never
-the bar. A repo with `backend` / `frontend` / `infra` passes.
-
-Count the labels the repo added. GitHub's defaults (`bug`,
-`documentation`, `duplicate`, `enhancement`, `good first issue`, `help
-wanted`, `invalid`, `question`, `wontfix`) classify kind of work, not area,
-and counting them passes every repo. `issue-intake`'s dedup path creates
-`duplicate`, so it appears in repos with no taxonomy.
+taxonomy of its own. The report counts the repo's labels outside GitHub's
+defaults (`bug`, `documentation`, `duplicate`, `enhancement`, `good first
+issue`, `help wanted`, `invalid`, `question`, `wontfix`), which classify
+kind of work, not area. It is `present` at N or more, and `detail.counted`
+lists the labels it counted. `detect.labels` is the declaring repo's own
+set, an example of a taxonomy's shape and never the bar: a repo with
+`backend` / `frontend` / `infra` passes.
 
 A `missing` result files an issue that proposes a taxonomy from the target
 repo's own structure (its top-level directories, its stack, the areas its
 issues already discuss), with `detect.labels` at most as an illustration.
 The repo names its own areas.
 
-**Without `min_count`**, `present` only when every label in
-`detect.labels` exists. A partial match is `missing`.
+**Without `min_count`**, the report is `present` only when every label in
+`detect.labels` exists. A partial match is `missing`, with the absent
+labels in `detail.missingLabels`.
 
 ## `release_age` probes
 
-Run Check in [release-age.md](release-age.md#check), and map its roll-up:
+The report probes nothing here and gives the entry as `manual`. Run Check
+in [release-age.md](release-age.md#check), and map its roll-up:
 
 | Roll-up | Entry state |
 |---|---|

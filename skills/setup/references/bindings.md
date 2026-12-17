@@ -50,8 +50,29 @@ Values are the repo's own; labels are fixed.
 `Manual review trigger` is an optional label, written only when a
 human names the comment. See [`Manual review trigger`](#manual-review-trigger).
 
+`Autofix push cap` is an optional label that a human adds by hand. See
+[`Autofix push cap`](#autofix-push-cap).
+
+`Review comment` is an optional label that a human adds by hand. See
+[`Review comment`](#review-comment).
+
+`Code review skill` is an optional label that a human adds by hand. See
+[`Code review skill`](#code-review-skill).
+
+`Feature map` is an optional label that a human adds by hand: the
+directory of feature files `sdlc-tools system-diff` reads, for a repo that
+keeps them outside the `Verification skill`'s `features/` directory. Write
+the directory in backticks. When the row holds other backticked words,
+`system-diff` takes the first one that is a directory in the repo.
+
 `Scope refinement` is an optional label, written only when a human asks
 for it. See [`Scope refinement`](#scope-refinement).
+
+`Scope owner` is an optional label, written only when a human asks for
+it. See [`Scope owner`](#scope-owner).
+
+`Auto-merge` is an optional label, written from the gate's answer when no
+row exists. See [`Auto-merge`](#auto-merge).
 
 Deviations get their own rows (`Issue tracker | Jira, project key ABC,
 site abc.atlassian.net`), so the next reader sees the deviation instead of
@@ -137,6 +158,86 @@ off a green pull request with every thread answered, and asks the human
 before it posts the comment. A repo whose reviewer runs on every push has
 no such row.
 
+## `Automated reviewer` and `.ai/sdlc/overlay.yaml`
+
+`sdlc-tools pr status` resolves automated reviewers from two sources, with
+the client overlay taking precedence:
+
+- **External review apps in `.ai/sdlc/overlay.yaml`.** Declare a `review`
+  mapping with a `reviewers` list. Each entry holds a required `login` (the
+  GitHub account that posts submitted reviews) and an optional `check` (the
+  status check name to wait for on every head commit). Omit `check` for an
+  intermittent app that does not report a check on every head. An empty list
+  (`reviewers: []`) declares no automated reviewers. Declaring
+  `review.reviewers` in `.ai/sdlc/overlay.yaml` overrides the
+  `Automated reviewer` binding row; a `review` mapping without `reviewers`
+  leaves the binding row in effect.
+- **Bundled review workflow in `Automated reviewer`.** When the overlay does
+  not declare `review.reviewers`, `pr status` recognises `claude`, `codex`,
+  `AUTOMATED_REVIEWER=claude`, and `AUTOMATED_REVIEWER=codex` (ignoring letter
+  case and optional single backticks) as the bundled workflow, counting
+  `github-actions[bot]` reviews and waiting for the `Automated Code Review`
+  check.
+- **No CI reviewer.** When the overlay does not declare `review.reviewers`, an
+  absent `Automated reviewer` row, `unknown`, or a no-reviewer wording such as
+  `none`, `None in CI`, `not configured`, or `disabled` expects no CI round or
+  review check; with no `Review comment` row and no `Manual review trigger`, a
+  green pull request with no open thread settles.
+
+When `.ai/sdlc/overlay.yaml` does not declare `review.reviewers` and
+`Automated reviewer` holds a value that matches neither the bundled workflow
+nor a no-reviewer wording, `sdlc-tools inspect` emits a warning naming the row
+so a hand-written binding does not silently drop `Automated Code Review`
+waiting.
+
+## `Review comment`
+
+A repo whose review workflow publishes each round as a pull request
+conversation comment, not as a submitted review, records the text every
+such comment holds and the account that posts it:
+
+    | Review comment | `<!-- automated-review -->` from `github-actions[bot]` |
+
+The text is the row's first backticked span, and the account defaults to
+`github-actions[bot]`. Pick text no other comment from that account
+holds, such as a hidden HTML marker. A comment that names the head SHA
+alone also matches other bots' comments, such as an acceptance-criteria
+check.
+
+`pr-checks` counts each matching comment as a review round. The newest
+one naming the head SHA puts a round on the head, and its bullet lines
+are findings that hold the pull request until the author replies. Setup
+never writes or changes the row: no configuration shows a comment's
+shape.
+
+## `Code review skill`
+
+A repo that wants its own pre-PR review names the skill that runs it:
+
+    | Code review skill | `team-review` |
+
+The skill name is the row's first backticked span. `implement-issue`
+hands that skill the review request `review-change` takes and expects the
+result `review-change` returns: an edge-case grid with every axis marked,
+a verdict on each why note the request lists (`kept`, `reopened`, or
+`undone`, which is Blocking), and findings graded Blocking or Non-blocking
+with `path:line`. A result without them, or a skill the session does not have, runs `review-change`
+instead. An unapproved protected path stays Blocking whichever skill
+reviews. An absent row runs `review-change`. Setup never writes or changes
+the row.
+
+## `Autofix push cap`
+
+A repo that wants a different push budget for `pr-checks` than the default
+of 5 records it as a positive integer:
+
+    | Autofix push cap | 8 |
+
+`pr-checks` counts every push to a pull request's head branch after the
+pull request opened. Once the count reaches the cap, each further push
+needs the human's yes. Setup never writes or changes the row. Without it,
+or with `unknown`, the cap is 5.
+
 ## `Scope refinement`
 
 When a human asks to require scope refinement before work starts, write:
@@ -151,6 +252,43 @@ Keep an existing row on a re-run. Otherwise leave it absent, including in
 a fresh section. `refine-scope`'s `Check the scope` owns what this setting
 requires and the fallback when the row is absent. `run-preflight` calls
 that operation before anyone is assigned or the ticket moves.
+
+## `Scope owner`
+
+When a human asks to record who decides what tickets deliver, write that
+person's handle in backticks, with an optional name or role after it:
+
+    | Scope owner | `@octocat` (Product lead, Acme) |
+
+Under a GitHub tracker the handle is a GitHub login with its `@`. Under
+Jira it is the person's name as Jira shows it. Ask for the handle when the
+request does not give one.
+
+Keep an existing row on a re-run, and change it only when a human asks.
+Otherwise leave it absent, including in a fresh section. `refine-scope`
+reads the row to tell the scope owner from a stand-in and to address the
+questions it posts, and asks who the scope owner is when the row is absent.
+
+## `Auto-merge`
+
+An optional switch for repositories that allow qualified pull requests to
+merge automatically. Values are `off` and `on`, ignoring letter case, with
+optional surrounding single backticks:
+
+    | Auto-merge | off |
+
+Absent or blank means `off`. `sdlc-tools inspect` reports any other value as
+an error; an absent or blank row is neither an error nor a warning. With no
+row, or a blank one, and `Code host` GitHub, the gate asks, and setup writes the answer, `off`
+by default. Setup never changes an existing row. With `off` or absent, a
+human merges. With `on`, `pr-checks` checks each reviewed head with
+`sdlc-tools pr auto-merge check` and arms, disarms, or leaves GitHub's
+auto-merge. Arming also requires `Automated review blocks merge` to read
+`yes` and `sdlc-tools pr auto-merge ready` to read `yes`: the repository
+allows auto-merge and squash merging, and the base branch requires the
+`Automated Code Review` status check. When the row reads `on`, the gate
+prints each of those that does not hold, with its fix. See
+[detect.md](detect.md#auto-merge-readiness).
 
 ## `Board` names a view
 
@@ -173,7 +311,8 @@ this workflow's stages to them:
     | Tracker statuses | Ready → `Selected for Development`, In progress → `In Progress`, In review → `Code Review` |
 
 The left side is this workflow's stage: `In progress` and `In review`,
-which `implement-issue` steps 4 and 10 move through, the optional `Ready`,
+which a run moves the ticket to when work starts and when its pull
+request opens, the optional `Ready`,
 which a standalone `plan-issue` run moves a planned ticket to, and the
 optional `Backlog`, which `refine-scope` moves a ticket to when it sends a
 product question back. The

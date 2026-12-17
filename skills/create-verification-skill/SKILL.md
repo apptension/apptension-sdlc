@@ -91,7 +91,10 @@ unresolved prerequisite is named, with no invented working examples.
 Write `features/README.md` as an index linking individual feature files.
 Start with three to five user-facing features where the application has
 that many; list remaining known areas as coverage still to add. Each feature
-file names concrete source paths and contains:
+file opens with a `# ` heading naming the feature, names its concrete source
+paths in backticks, relative to the repository root (`src/checkout/`,
+`src/cart/total.py`), so `sdlc-tools system-diff` can map a changed file
+onto it, and contains:
 
 - The user outcome and its sub-features.
 - How a user reaches it, including authentication and other prerequisites.

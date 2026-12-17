@@ -1,9 +1,6 @@
 # Post a comment
 
-Read when a standalone `plan-issue` posts its Plan handoff, `issue-authoring`
-posts an Agent context comment, `refine-scope` posts a Scope refined
-comment, a proposed change or a question, or `log-friction` or
-`audit-agent-readiness` posts a note on a duplicate issue.
+Post a comment on the ticket.
 
 ## Collapse the agent detail
 
@@ -28,9 +25,7 @@ under the attribution note, visible, and collapse the detail under it in a
 | Comment | Stays visible | Collapses | `<summary>` text |
 |---|---|---|---|
 | Agent context | The label line | Everything after it | What the detail covers, such as `Files, commands and IDs` |
-| Plan handoff, design track, full mode, architectural | The label line and the plan summary | The spec and the plan | `Spec and plan` |
-| Plan handoff, design track, full mode, bounded | The label line and the plan summary | The approved design | `Approved design` |
-| Plan handoff, design track, reduced mode | The label line and the plan summary | The approved plan | `Approved plan` |
+| Plan handoff, design track | The label line and the plan summary | The approved plan and any spec | `Approved plan` |
 | Plan handoff, direct or micro track | The whole comment, a one-line body | Nothing | None |
 | A note on a duplicate issue | The whole comment | Nothing | None |
 
@@ -58,6 +53,8 @@ Write the body to a file in `<scratchpad>`, then:
 ```bash
 gh issue comment <N> --repo <owner>/<repo> --body-file <path>
 ```
+
+On a pull request, run `gh pr comment` with the same arguments.
 
 The command prints the new comment's URL; hand it back.
 

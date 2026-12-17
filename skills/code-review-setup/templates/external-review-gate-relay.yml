@@ -1,0 +1,35 @@
+name: External Review Gate Relay
+
+# Runs on pull_request_review (which loads from the pull request's merge commit
+# and receives a read-only token on fork pull requests). Holds zero permissions
+# and wakes the trusted default-branch External Review Gate via workflow_run.
+on:
+  pull_request_review:
+    types: [submitted, dismissed]
+
+permissions: {}
+
+jobs:
+  relay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Record pull request number hint
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          if [[ ! "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::Invalid pull request number: $PR_NUMBER" >&2
+            exit 1
+          fi
+          mkdir -p relay
+          printf '{"pr_number":%s}\n' "$PR_NUMBER" > relay/pr.json
+
+      - name: Upload relay hint
+        uses: actions/upload-artifact@v4
+        with:
+          name: external-review-gate-relay
+          path: relay/pr.json
+          retention-days: 1
+          if-no-files-found: error

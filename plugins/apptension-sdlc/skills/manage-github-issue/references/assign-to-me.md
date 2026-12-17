@@ -1,6 +1,6 @@
 # Assign to me
 
-Read when a caller starts work on the ticket (step 4).
+Assign the ticket to the account running this session.
 
 ```bash
 gh issue edit <N> --add-assignee @me

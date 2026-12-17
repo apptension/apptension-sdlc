@@ -1,8 +1,10 @@
 # Edit the body
 
-Read when `refine-scope` writes the body the scope owner approved.
+Replace the ticket's body with the one the scope owner approved.
 
-Write the whole body to a file in `<scratchpad>`, then:
+Write the whole body to a file in `<scratchpad>`. A body built from
+`ticket read` leaves out its `boundary` markers: they are not part of the
+body. Then:
 
 ```bash
 gh issue edit <N> --repo <owner>/<repo> --body-file <path>

@@ -8,7 +8,7 @@ requires:
     optional: true
     detect:
       matches: '\|\s*Task orchestrator\s*\|'
-      in: CLAUDE.md
+      in: [CLAUDE.md, AGENTS.md]
     intent: >-
       A developer can hand an issue off to an agent that takes it to a draft
       pull request without holding a session open, instead of every issue
@@ -53,12 +53,12 @@ in the same approval as everything else.
    Cezar as the proposed answer, but include the committed binding update
    in the one approval before writing.
 7. Resolve the integration branch from `Branching model`. If it is
-   `unknown`, **stop and ask**, for the same reason as `implement-issue` step 3.
-   Never infer the base branch from the currently checked-out branch or
-   an example, and never fall back to the default branch when
-   `Branching model` names a different one — a run configured with the
-   wrong base branch opens pull requests that look correct against the
-   wrong branch.
+   `unknown`, **stop and ask**, for the same reason as `implement-issue`'s
+   `Workspace`. Never infer the base branch from the currently checked-out
+   branch or an example, and never fall back to the default branch when
+   `Branching model` names a different one — a run configured with the wrong
+   base branch opens pull requests that look correct against the wrong
+   branch.
 8. Ask which agent backend the team actually uses. Record it; do not
    silently default to Claude Code.
 9. Present one approval naming every file to write, edit, or remove and
@@ -111,11 +111,9 @@ performs two jobs:
 | Lookup | Cezar builds its selectable skill list from the repository |
 | Injection | Cezar materializes the whole skill directory — `SKILL.md` plus the files beside it — into the run's repo when the harness lacks the skill. Files outside the skill directory, such as a plugin-level `tools/`, do not come along |
 
-The harness must separately install dependencies that the injected skill
-calls, especially `superpowers`, whose skills `dev-flow` invokes by
-name; hand the human the line `check-sdlc-plugins`'s `Install path for
-this harness` returns. With `check-sdlc-plugins` missing from the session,
-say `apptension-sdlc` has to be installed in this harness.
+The harness separately installs any optional plugins the team uses
+alongside injected skills, such as `apptension-e2e-testing` or personal
+methodology skills.
 
 Remove Cezar's default `open-mercato/skills` source because it supplies
 a competing SDLC, including an auto-merge path. Preserve every other
@@ -138,10 +136,10 @@ starts `dev-flow` from the orchestrator's skill list or a bookmarklet
 and passes the ticket reference as the complete input.
 
 1. Select `dev-flow` in the orchestrator interface and pass the ticket.
-2. Let `dev-flow` apply its step 1 reference rules from the repository's
-   `Issue tracker` binding. Under GitHub, a bare number means this
-   repository's issue. Under Jira, a bare number is a **stop**; pass a
-   Jira key or URL.
+2. Let `dev-flow` resolve the reference by `run-preflight`'s `Resolve the
+   tracker` rules, from the repository's `Issue tracker` binding. Under
+   GitHub, a bare number means this repository's issue. Under Jira, a bare
+   number is a **stop**; pass a Jira key or URL.
 3. Let `dev-flow` read the ticket and run pre-flight. Do not duplicate or
    waive either step for dispatch.
 4. Run the design gate inside the dispatched run. State the call and wait
@@ -188,9 +186,8 @@ already committed a binding that names Cezar.
 The `requires` probe in this skill's front-matter tracks only the
 optional repository decision. It is anchored to the table cell because
 matching the bare words across a whole file could mistake explanatory
-prose for a binding. It names `CLAUDE.md`; if the repository keeps
-bindings in `AGENTS.md`, treat an unresolved probe as a gate for a human
-answer rather than as proof that the row is absent.
+prose for a binding. It reads both `CLAUDE.md` and `AGENTS.md`, so the
+row counts wherever the repository keeps its bindings.
 
 ## Question transport
 

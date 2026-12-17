@@ -28,7 +28,7 @@
       "source": "code-review-setup",
       "detect": {
         "kind": "matches",
-        "matches": "claude-code-action|openai/codex-action|coderabbit|reviewdog|pr-agent",
+        "matches": "claude-code-action|openai/codex-action|coderabbit|reviewdog|pr-agent|external-review-gate",
         "in": ".github/workflows"
       },
       "confirm": true,
@@ -60,7 +60,10 @@
       "detect": {
         "kind": "heading",
         "heading": "### Dev flow bindings",
-        "in": "CLAUDE.md"
+        "in": [
+          "CLAUDE.md",
+          "AGENTS.md"
+        ]
       },
       "writes": true,
       "intent": "Every repo-agnostic step an agent follows has, in one place, the concrete values it cannot otherwise know — default branch, the branch feature work starts from and lands on, verification commands, commit convention, the project board — so agents stop guessing them or hard-coding them separately into each step."
@@ -178,7 +181,10 @@
       "detect": {
         "kind": "matches",
         "matches": "\\|\\s*Task orchestrator\\s*\\|",
-        "in": "CLAUDE.md"
+        "in": [
+          "CLAUDE.md",
+          "AGENTS.md"
+        ]
       },
       "optional": true,
       "intent": "A developer can hand an issue off to an agent that takes it to a draft pull request without holding a session open, instead of every issue needing someone present for the whole of its run."

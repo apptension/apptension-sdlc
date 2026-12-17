@@ -1,6 +1,6 @@
 ---
 name: triage-e2e-run
-description: Triage a red E2E run that generate reported, for a caller whose diff under test is its own unpushed work. Classifies each non-passed case as a bad spec, a bug in the diff, a pre-existing bug or an expired session, fixes bad specs, and re-runs a spec after a fix. Called by implement-issue step 8; also for "why did the generated specs fail", "triage this E2E run".
+description: Triage a red E2E run that generate reported, for a caller whose diff under test is its own unpushed work. Classifies each non-passed case as a bad spec, a bug in the diff, a pre-existing bug or an expired session, fixes bad specs, and re-runs a spec after a fix. Called by implement-issue; also for "why did the generated specs fail", "triage this E2E run".
 ---
 
 # Triage an E2E run
@@ -21,7 +21,7 @@ directory.
 | The diff is the caller's own unpushed work | The caller states it. Without it, report the cases and stop: a bug might not be ours to fix |
 | `<integration branch>` | The branch the caller's work started from |
 | `<suite>` | The bindings file's `### E2E bindings` `Location` row, else `e2e/web` |
-| Bug issue | `generate`'s step 1 `bug`, or a plan case whose `_Traces to:_` starts with `Bug report`, in `.e2e-testing/test-plan-<N>.md` |
+| Bug issue | The `bug` that `generate`'s `Gather context` returns, or a plan case whose `_Traces to:_` starts with `Bug report`, in `.e2e-testing/test-plan-<N>.md` |
 
 ## 1. Sort the report
 
@@ -95,10 +95,10 @@ On a bug issue whose plan has a bug case, a run that went red skipped
 `generate`'s pre-fix run, since `generate` stopped first. So once a re-run
 leaves every case handed back passing, and every other case already passed,
 invoke `generate` to resume over the same spec paths, leaving out any spec
-marked `.skip`, as its "Resuming after a stop" says. Its step 8 runs the
-pre-fix run on a bug issue. Hand its report to the caller: a clean gate
-means step 8 is done, and a stop is a pre-fix run stop, routed as
-[step 1](#1-sort-the-report) says.
+marked `.skip`, as its "Resuming after a stop" says. Its `Run the generated
+specs and gate on the result` step runs the pre-fix run on a bug issue. Hand
+its report to the caller: a clean gate means that step is done, and a stop
+is a pre-fix run stop, routed as [step 1](#1-sort-the-report) says.
 
 ## 4. Base re-run
 

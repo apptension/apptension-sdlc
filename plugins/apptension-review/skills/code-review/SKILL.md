@@ -1,6 +1,6 @@
 ---
 name: code-review
-description: Use when the user wants a methodical code review of any changeset — uncommitted/staged changes, a commit range, a single commit, or a pull request. Reviews changed files across seven quality areas (including Product experience for UI) and prints the findings in the session by default, then offers to post them to a PR (as a review or inline comments), open/update GitHub issues, or save to a file. Trigger on intent like "review my changes", "review this PR", "review main..HEAD", or when a diff/commit/PR is offered for review.
+description: Use when the user wants a methodical code review of any changeset — uncommitted/staged changes, a commit range, a single commit, or a pull request. Reviews changed files across eight quality areas (including Product experience for UI and rollback safety) and prints the findings in the session by default, then offers to post them to a PR (as a review or inline comments), open/update GitHub issues, or save to a file. Trigger on intent like "review my changes", "review this PR", "review main..HEAD", or when a diff/commit/PR is offered for review.
 ---
 
 # Code review
@@ -146,7 +146,7 @@ Never review a diff in isolation.
 
 ## Step 4: Methodical review
 
-Walk each file through the seven areas below. Be thorough — every
+Walk each file through the eight areas below. Be thorough — every
 function, every condition, every edge case. Area **4g** applies only
 when changed files include user-facing UI.
 
@@ -239,6 +239,59 @@ Severity guidance:
 
 When the `apptension-frontend-craft` plugin is available, prefer its
 `checklists/REVIEW-4G.md` as a quick reviewer aid.
+
+**4h. Rollback safety**
+
+A **one-way change** is one that reverting the merge commit does not undo:
+a schema or data migration, a moved authentication, authorization or
+billing boundary, or a side effect a revert leaves behind (data deleted or
+overwritten with no earlier version kept, a message sent, money moved, a version the merge itself publishes).
+
+Judge the tier by what the change does once deployed. Between the
+deploy and a revert, the change runs: its code paths, and the migrations, jobs
+and scripts it ships. Ask what it does in that window to stored data, messages,
+money, external systems and public contracts. When the revert leaves any of it
+changed or lost, and putting it back takes more than re-running a step, the
+change is `One-way door`. Feature flags and backups belong in the
+rollback plan, and the tier stays where this rule puts it. Examples:
+
+- A filter that stops some events from triggering an existing alert: not
+  `One-way door`.
+- A version bump or changeset that a separate, gated release step publishes:
+  not `One-way door`. When the merge itself publishes, it is.
+- The cost of running the repo's existing CI on a pull request or its merge:
+  not, on its own, a reason for `One-way door`. Any other reason still applies.
+- A change to CI that makes later pull requests or merges start spending money:
+  `One-way door`.
+- A migration that drops a table: `One-way door`.
+- Shortening a retention purge: `One-way door`.
+- A change that stops saving user input it used to save: `One-way door`.
+
+For a PR target, read the body's `## Merge danger & rollback` section
+(`gh pr view <N> --json body`). It states the reversibility tier,
+`Composes`, `Extends` or `One-way door`, and for `One-way door` a rollback
+plan: Undo, Cannot be undone, Signal, Who acts. The section is a claim to
+test against the diff. Every other target has no body, so judge the diff
+alone.
+
+- Find every one-way change in the diff, whatever tier the body states.
+- For each one, check that a rollback plan exists, that it holds all
+  four parts, and that the tree supports every Undo step: the down
+  migration it names is in the tree, whether this diff adds it or an
+  earlier change did, the flag it turns off is read by the
+  code, the backup it restores is taken before the change runs.
+- Check that Cannot be undone lists every effect of the diff the Undo
+  steps do not reverse: data deleted or overwritten with no earlier version kept, a message sent, money
+  moved, a version the merge itself publishes.
+
+Severity guidance:
+- A one-way change with no rollback plan, or under a stated tier below
+  `One-way door` → 🔴 Critical
+- An Undo step the tree does not support → 🔴 Critical
+- A rollback plan that lacks one of its four parts → 🟡 Warning
+- An effect the Undo steps do not reverse that Cannot be undone leaves
+  out → 🟡 Warning
+- A diff with no one-way change and no section → no finding
 
 ## Step 5: Collect findings
 

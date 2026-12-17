@@ -41,9 +41,20 @@ Never animate `all`; list properties. Exits faster than entrances.
 
 ## 2. Compositor properties only
 
-`transform` and `opacity` on the 60fps path. Do not animate `width`, `height`, `top`, `margin`, `box-shadow`, or `filter` for interaction — use scale/translate, wrappers, or `clip-path`. `will-change` only while actively animating.
+`transform` and `opacity` on the 60fps path. A `transform` on SVG `<g>` groups of text repainted a whole drawing every frame on a past project (474 Paints in 4 s at 375px, 0 once the moving parts were HTML boxes); trace an SVG animation before shipping it. Grow a length with `scaleX`/`translateX`, never `width`, `height`, `top` or `margin`; leave `box-shadow` and `filter` still. Uncover content with a **reveal box**: an `overflow: hidden` wrapper slides over it while an inner box moves back by the same amount, both by `transform`. An animated SVG `mask` over text repainted the drawing every frame on a phone (233 times in one entry at 375px, none per frame with a reveal box). `clip-path` is no way out: only Chrome 152+ moves a basic-shape `clip-path` animation off the main thread, and Safari and Firefox repaint it every frame. `will-change` only while actively animating.
 
-Target: 60fps on mid-range Android, not just a MacBook.
+On a phone also:
+
+- A large text box wider than the screen enters with `opacity` alone unless a trace shows its `transform` stays cheap: `scale`, `rotate` and `translateY` each cost 1.1-1.3 s of raster on a phone, against 17 ms with `opacity` alone.
+- Easings are `cubic-bezier()` or keywords. Safari before 27.3 runs `linear(...)` and `steps(...)` on the main thread.
+- Nothing loops forever; text waits for `document.fonts.ready` before it moves.
+- Fill `backwards` with only a `from` keyframe; `forwards`/`both` holds a GPU layer for the page's life.
+- A canvas draws only until a deadline, at `devicePixelRatio` 2 at most.
+- No decoration widens the page: `html, body { overflow-x: clip }`.
+
+Every rule's number and check, plus resize, layer-drop and measuring pitfalls: [references/performance.md](references/performance.md). Read it before shipping an entrance animation, a canvas, or anything a phone shows.
+
+Target: 60fps on mid-range Android and a real iPhone, not just a MacBook or headless Chrome.
 
 ## 3. Sub-100ms acknowledgement
 
@@ -69,7 +80,8 @@ If none apply → ship static. Decorative motion on high-frequency screens becom
 ## 5. Reduced motion and themes
 
 - Honour `prefers-reduced-motion: reduce`. JS checks via `matchMedia` in `useEffect` — never first render (hydration).
-- Under reduced motion: keep opacity/colour cross-fades so state stays legible.
+- Under reduced motion: keep opacity/colour cross-fades so state stays legible. Entrances show their end state at once.
+- The CSS reset turns off `animation` on `*, *::before, *::after`; a `transition-duration` reset on `*` alone misses keyframe animations and pseudo-elements. A canvas draws one still frame.
 - Night / dark: no bright flashes, no white overlays, lower motion amplitude.
 - Motion is never the only signal — pair with text/icon/colour that passes AA.
 
@@ -81,6 +93,10 @@ Swipe / long-press / drag are accelerators on a visible control. Every gesture h
 
 - [ ] Tokens only — no raw ms / bare `duration-300`
 - [ ] Only transform/opacity on interactive paths
+- [ ] A static CSS test checks fills, easings, layout transitions, page clip and the reduced-motion reset, with `/* motion-ok: <reason> */` as the escape
+- [ ] Production build traced at 375px, CPU 6x: Paint/Layout a few times at the start, not every frame
+- [ ] Motion with an easing, clip or canvas checked in the iOS Simulator with the main thread busy
+- [ ] `scrollWidth === innerWidth` at 320/375/390px; resizing across breakpoints replays nothing
 - [ ] Press, loading, empty, error, offline, success designed
 - [ ] Reduced-motion path verified; focus-visible unchanged
 - [ ] 360×640, 200% zoom, day + night

@@ -8,6 +8,10 @@ const MAX_REVIEW_BODY = 60000; // GitHub rejects a review body over 65,536 chara
 const REVIEW_AUTHOR = 'github-actions[bot]';
 const CRITERIA_MARKER = '<!-- criteria-check -->';
 const CRITERIA_STATUSES = new Set(['evidenced', 'not_evidenced']);
+const CRITERIA_BASES = new Set(['changed_files', 'unchanged_files', 'pr_body']);
+// GitHub's list of a pull request's files stops here, so a longer diff cannot
+// prove that a file stayed out of it.
+const CHANGED_FILES_LIMIT = 3000;
 // The fetch in each provider job applies the same filter. claude[bot] files
 // issues a human approved, and is the one bot the workflow already trusts.
 const TRUSTED_AUTHORS = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
@@ -269,6 +273,7 @@ function isCriterion(entry) {
     && Number.isInteger(entry.issue) && entry.issue > 0
     && typeof entry.criterion === 'string' && entry.criterion.trim().length > 0
     && CRITERIA_STATUSES.has(entry.status)
+    && (entry.basis == null || CRITERIA_BASES.has(entry.basis))
     && Array.isArray(entry.evidence) && entry.evidence.every((path) => typeof path === 'string' && path.length > 0)
     && (entry.note == null || typeof entry.note === 'string');
 }
@@ -287,22 +292,72 @@ function plural(count, one, many) {
 function sentences(parts) {
   return parts.reduce((text, part) => (text ? `${text}${/[.!?]$/.test(text) ? ' ' : '. '}${part}` : part), '');
 }
-function evidenceCell(entry, changed) {
+function notEvidenced(text) {
+  return { status: 'Not evidenced', text };
+}
+// Only a path spelled the way GitHub spells it can be compared with the diff.
+// Any other spelling, such as a glob, `path:line` or `a//b`, would match no
+// changed file and pass.
+function checkablePath(path) {
+  return path === path.trim() && !/[*?{`\\]|:\d+$/.test(path) && !path.split('/').some((part) => ['', '.', '..'].includes(part));
+}
+function unchangedPaths(entry) {
+  return [...new Set(entry.evidence.map((path) => path.replace(/^\.\/(?=.)/, '').replace(/(?<=.)\/+$/, '')))];
+}
+function unchangedCell(entry, { changedFiles, previousFiles, missingPaths = new Set() }) {
+  const named = unchangedPaths(entry);
+  if (named.length === 0) return notEvidenced('Named no file that must stay unchanged.');
+  const unclear = named.filter((path) => !checkablePath(path));
+  if (unclear.length > 0) return notEvidenced(`Cannot check ${unclear.map(code).join(', ')}: name each file or directory by its path from the repository root.`);
+  const touched = [...new Set([...changedFiles, ...previousFiles])].filter((file) => named.some((path) => file === path || file.startsWith(`${path}/`)));
+  if (touched.length > 0) return notEvidenced(`This pull request changes ${touched.map(code).join(', ')}.`);
+  const missing = named.filter((path) => missingPaths.has(path));
+  if (missing.length > 0) return notEvidenced(`This pull request's head holds no ${missing.map(code).join(', ')}.`);
+  if (changedFiles.length >= CHANGED_FILES_LIMIT) return notEvidenced(`GitHub lists at most ${CHANGED_FILES_LIMIT} changed files, so the check cannot tell whether these stayed unchanged.`);
+  return { status: 'Evidenced', text: `This pull request leaves ${named.map(code).join(', ')} unchanged.` };
+}
+function squash(text) {
+  return text.replace(/\s+/g, ' ').trim();
+}
+// A quote cut out of a longer word or number reports something else: `3/3` is
+// not in `13/30`, `1.3/3` or `3/3%`.
+function holdsWhole(text, quote) {
+  const joins = (edge) => /[\p{L}\p{N}_]/u.test(edge) ? 'word' : /[.,/:-]/.test(edge) ? 'mark' : 'none';
+  const before = { word: '(?<![\\p{L}\\p{N}_-]|\\p{N}[.,/:])', mark: '(?<!\\p{N})', none: '' }[joins(quote.at(0))];
+  const after = { word: '(?![\\p{L}\\p{N}_%]|[.,/:]\\p{N}|-[\\p{L}\\p{N}])', mark: '(?!\\p{N})', none: '' }[joins(quote.at(-1))];
+  return new RegExp(`${before}${quote.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&')}${after}`, 'u').test(text);
+}
+// The body is the author's claim. The check proves the quote is there, where a
+// reader sees it, and nothing about whether it is true.
+function bodyCell(entry, pullBody) {
+  const quotes = [...new Set(entry.evidence.map(squash).filter(Boolean))];
+  if (quotes.length === 0) return notEvidenced('Quoted no report from the pull request body.');
+  const visible = squash(String(pullBody ?? '').replace(/<!--[\s\S]*?(?:-->|$)/g, ' '));
+  const missing = quotes.filter((quote) => !holdsWhole(visible, quote));
+  if (missing.length > 0) return notEvidenced(`The pull request body does not hold ${missing.map(code).join(', ')}.`);
+  return { status: 'Evidenced', text: `Author's statement in the pull request body: ${quotes.map(code).join(', ')}` };
+}
+function withNote(result, note) {
+  return note && result.status === 'Evidenced' ? { ...result, text: sentences([result.text, note]) } : result;
+}
+function evidenceCell(entry, { changed, changedFiles, previousFiles, missingPaths, pullBody }) {
   const named = [...new Set(entry.evidence.map((path) => path.replace(/^\.\//, '')))];
   const inDiff = named.filter((path) => changed.has(path));
   const outside = named.filter((path) => !changed.has(path));
   const note = entry.note?.trim() ? cell(entry.note.trim()) : null;
-  if (entry.status === 'not_evidenced') return { status: 'Not evidenced', text: note || 'No evidence named.' };
+  if (entry.status === 'not_evidenced') return notEvidenced(note || 'No evidence named.');
+  if (entry.basis === 'unchanged_files') return withNote(unchangedCell(entry, { changedFiles, previousFiles, missingPaths }), note);
+  if (entry.basis === 'pr_body') return withNote(bodyCell(entry, pullBody), note);
   if (inDiff.length === 0) {
     const text = outside.length > 0 ? `Named ${outside.map(code).join(', ')}, which this pull request does not change.` : 'Named no changed file.';
-    return { status: 'Not evidenced', text };
+    return notEvidenced(text);
   }
   const parts = [inDiff.map(code).join(', ')];
   if (outside.length > 0) parts.push(`Also named ${outside.map(code).join(', ')}, outside this diff.`);
   if (note) parts.push(note);
   return { status: 'Evidenced', text: sentences(parts) };
 }
-function criteriaComment({ criteria, linkedIssues, untrustedIssues = [], changedFiles, headSha }) {
+function criteriaComment({ criteria, linkedIssues, untrustedIssues = [], changedFiles, previousFiles = [], missingPaths, pullBody, headSha }) {
   const lines = [CRITERIA_MARKER, '**Acceptance criteria check** · advisory, never blocks this pull request', ''];
   const untrustedNotes = untrustedIssues.map((n) => `Skipped #${n}: the check reads only issues opened by an owner, member or collaborator of this repository.`);
   if (linkedIssues.length === 0 && untrustedIssues.length === 0) {
@@ -319,7 +374,7 @@ function criteriaComment({ criteria, linkedIssues, untrustedIssues = [], changed
     if (!isCriterion(entry)) { malformed += 1; continue; }
     if (!linked.has(entry.issue)) { unlinked += 1; continue; }
     covered.add(entry.issue);
-    const { status, text } = evidenceCell(entry, changed);
+    const { status, text } = evidenceCell(entry, { changed, changedFiles, previousFiles, missingPaths, pullBody });
     rows.push(`| #${entry.issue} | ${cell(entry.criterion.trim())} | ${status} | ${text} |`);
   }
   if (rows.length > 0) lines.push('', '| Issue | Criterion | Status | Evidence |', '|---|---|---|---|', ...rows);
@@ -344,11 +399,27 @@ async function upsertCriteriaComment({ github, owner, repo, pullNumber, body }) 
   await github.rest.issues.createComment({ owner, repo, issue_number: pullNumber, body });
   return 'created';
 }
+const PATH_AT_HEAD = 'query($owner: String!, $repo: String!, $expression: String!) { repository(owner: $owner, name: $repo) { object(expression: $expression) { __typename } } }';
+// A mistyped path is in no diff, so without this lookup it would pass as unchanged.
+async function pathsMissingAtHead({ github, owner, repo, headSha, criteria }) {
+  const entries = (Array.isArray(criteria) ? criteria : []).filter((entry) => isCriterion(entry) && entry.basis === 'unchanged_files' && entry.status === 'evidenced');
+  const missing = new Set();
+  for (const path of new Set(entries.flatMap(unchangedPaths).filter(checkablePath))) {
+    const found = await github.graphql(PATH_AT_HEAD, { owner, repo, expression: `${headSha}:${path}` });
+    if (!found?.repository?.object) missing.add(path);
+  }
+  return missing;
+}
 // Advisory: every failure warns and leaves the published review standing.
-async function publishCriteria({ github, owner, repo, pullNumber, headSha, criteria, changedFiles }) {
+async function publishCriteria({ github, owner, repo, pullNumber, headSha, criteria, changedFiles, previousFiles }) {
   try {
     const { checked, untrusted } = await linkedIssues({ github, owner, repo, pullNumber });
-    const body = criteriaComment({ criteria, linkedIssues: checked, untrustedIssues: untrusted, changedFiles, headSha });
+    // The reviewer read the body when the run started, and an edit starts no new
+    // run, so a quote counts only while the current body still holds it.
+    const quotesBody = Array.isArray(criteria) && criteria.some((entry) => entry?.basis === 'pr_body');
+    const pullBody = quotesBody ? (await github.rest.pulls.get({ owner, repo, pull_number: pullNumber })).data.body : '';
+    const missingPaths = await pathsMissingAtHead({ github, owner, repo, headSha, criteria });
+    const body = criteriaComment({ criteria, linkedIssues: checked, untrustedIssues: untrusted, changedFiles, previousFiles, missingPaths, pullBody, headSha });
     await upsertCriteriaComment({ github, owner, repo, pullNumber, body });
     return true;
   } catch (error) {

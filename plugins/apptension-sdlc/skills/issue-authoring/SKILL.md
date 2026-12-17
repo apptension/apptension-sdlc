@@ -36,8 +36,8 @@ find" is not a yes to any of them.
 That binds the issue an agent was asked for and the issue it thought of on
 its own, and the second is the case this exists for. A problem noticed
 while working something else reaches the human as a finding, not the
-tracker as a ticket — `implement-issue` step 6 says how one is carried there and
-step 10 is where it is offered.
+tracker as a ticket. `implement-issue`'s `Findings` says how one is carried
+there and when it is offered.
 
 This is not `setup`'s gate. `setup` proposes issues the human asked it to
 find, prints the whole candidate table up front, and takes one
@@ -67,10 +67,27 @@ least one criterion naming the shipped artifact — the feature working, the
 file generated, the test passing.
 
 `dev-flow`'s design gate covers the *how*: an issue that fails its four
-direct-track checks goes through `superpowers:brainstorming` and
-`superpowers:writing-plans` first, but that work lands in the same issue's
-branch and PR. Splitting off a follow-up issue is the exception, not the
-outcome to write into the criteria up front.
+direct-track checks goes through the design track first, and that work
+lands in the same issue's branch and PR. Splitting off a follow-up issue
+is the exception, not the outcome to write into the criteria up front.
+
+## Criteria name the ticket's own outcome
+
+Each acceptance criterion names an outcome this ticket exists to deliver.
+A **companion edit** is an edit the target repo's bindings file
+(`CLAUDE.md` or `AGENTS.md`) requires alongside every change of that kind,
+such as a changeset, a version bump or the files a generator rewrites.
+Only that file's rule makes an edit a companion. Leave companion edits out
+of the criteria: whoever builds the ticket reads the bindings file and
+makes them under whatever rule it states then. A criterion that restates
+one goes stale when the repo changes that rule, and the design gate then
+has to rewrite the ticket.
+
+Before:
+
+> - [ ] A changeset names the changed package
+
+After: drop the line. The bindings file's changeset rule covers it.
 
 ## Write it for a human
 
@@ -260,9 +277,8 @@ Area dropdown filled from this repo's own labels. Run it when
 
 ## Filing routes on the tracker
 
-Where the issue lands follows the target repo's `Issue tracker` binding, the same
-row `dev-flow` reads at its own step 1: GitHub Issues files below, Jira
-files under [Filing under Jira](#filing-under-jira).
+Where the issue lands follows the target repo's `Issue tracker` binding: GitHub
+Issues files below, Jira files under [Filing under Jira](#filing-under-jira).
 
 ## Where the requirement applies
 
@@ -474,6 +490,21 @@ agent. It goes in a comment on the issue, not the body.
   the marker land in front of it.
 - Optional. Write one only when there is real execution detail.
 - No length limit.
+- A statement about how the code behaves (a rule, a limit, a count, what a
+  function does) names the function or file that enforces it, so a reader
+  can check it, as in this line from an imagined app: "one owner per
+  branch, enforced by `Branch.set_owner` in `models/branch.py`". A statement you did not check against the code ends
+  with `(unverified)`. `plan-issue`'s design track checks every such
+  statement before it builds a product decision on it; the direct and
+  micro tracks skip the check.
+- A comment that names code (paths, functions, behaviour) records the
+  commit it describes on the line under the label: `Code as of <full SHA>
+  (<branch>)`, from `git rev-parse HEAD` in the checkout you read. Add
+  `(not pushed)` when that commit is not on the remote, and
+  `(uncommitted changes)` when the working tree differs from it. With no
+  checkout of the repository, write `Code as of: no checkout` and mark
+  every behaviour statement `(unverified)`. A comment with only IDs,
+  commands or outside constraints needs no such line.
 
 Under GitHub, invoke `manage-github-issue`'s `Post a comment` with this
 body, saying it is an Agent context comment. Pass the detail plain;
@@ -481,6 +512,8 @@ body, saying it is an Agent context comment. Pass the detail plain;
 
 ```
 **Agent context** — execution detail, not part of the ask.
+
+Code as of <full SHA> (<branch>)
 
 <file table, commands, IDs, constraints>
 ```
@@ -491,7 +524,7 @@ inline:
 
     jira_comment(
       issueKey: "<the key jira_create_issue returned>",
-      body: "**Agent context** — execution detail, not part of the ask.\n\n<file table, commands, IDs, constraints>"
+      body: "**Agent context** — execution detail, not part of the ask.\n\nCode as of <full SHA> (<branch>)\n\n<file table, commands, IDs, constraints>"
     )
 
 ## UI / experience acceptance criteria

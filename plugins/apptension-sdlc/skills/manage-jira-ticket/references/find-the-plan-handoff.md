@@ -1,8 +1,6 @@
 # Find the plan handoff
 
-Read when a caller needs the ticket's Plan handoff: `plan-issue` under
-`dev-flow`, a standalone `implement-issue` at step 2, or `refine-scope`
-settling the ticket's state.
+Find the ticket's newest Plan handoff and join its parts.
 
 Work from the comments [Read the ticket](read-the-ticket.md) fetched.
 

@@ -54,9 +54,10 @@ These rules add to the ones above for the comments the SDLC skills post.
 - **`<user>`** is the login `gh api user --jq .login` prints, unless the
   user gave a name to use.
 - **A labelled comment keeps its label line.** A Plan handoff, an Agent
-  context or a Scope refined comment opens with the note, then a blank
-  line, then its bold label line: `**Plan handoff**`, `**Agent context**`
-  or `**Scope refined** · <date> · body <hash>`. Readers find the label on
+  context, a Scope refined or a Left out comment opens with the note, then a
+  blank line, then its bold label line: `**Plan handoff**`,
+  `**Agent context**`, `**Scope refined** · <date> · body <hash>` or
+  `**Left out** · <date> · <reason>`. Readers find the label on
   the first line after a leading `> [!NOTE]` block, so the label line comes
   right after the note, with nothing between them but that blank line.
 - **A bot command goes out as given.** A comment a bot parses as a

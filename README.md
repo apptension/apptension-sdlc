@@ -104,4 +104,4 @@ External plugins install from their own repositories:
 
 - **superpowers**: clone `https://github.com/obra/superpowers.git` and run `agy plugin install /path/to/superpowers`
 
-Antigravity loads skills and MCP servers from each plugin directory, not slash commands, so invoke a skill such as `dev-flow` by name.
+Antigravity loads skills and MCP servers from each plugin directory, not plugin command files, so invoke a skill such as `dev-flow` by name.

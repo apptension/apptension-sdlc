@@ -148,6 +148,20 @@ A missing configured target is an accepted waiting state: scheduled runs write
 a blocked report and spend no provider call until creation lands. Any other
 discovery result must agree with the configured target.
 
+Record the install. `T` is `tools/sdlc-tools` beside this `SKILL.md`. When
+that directory is absent, skip the record, report the install as unrecorded,
+and say `apptension-sdlc` has to be reinstalled. Pass
+the workflow and every file the installer wrote under
+`.github/verification-maintenance/`:
+
+```bash
+uv run --project "$T" sdlc-tools install-record .github/workflows/verification-maintenance.yml <installed files>
+```
+
+It writes each file's plugin version and SHA-256 to `.ai/sdlc/installed.json`,
+so `sdlc-tools inspect` can later tell a current install from an outdated or
+edited one.
+
 Report installed paths, schedule, provider, permissions, discovery status,
 provider secret name, and application secret names. Leave the files uncommitted
 for the repository's normal development flow.

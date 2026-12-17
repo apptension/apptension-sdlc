@@ -1,7 +1,6 @@
 # Move the ticket
 
-Read when a caller moves the ticket to `In progress`, `Ready`, `In review`
-or `Backlog`.
+Move the ticket to `In progress`, `Ready`, `In review` or `Backlog`.
 
 The `Board` row decides the move, under a Jira `Issue tracker` binding too.
 `sdlc-tools board move` applies every rule: it reads the row, resolves the

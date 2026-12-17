@@ -1,6 +1,6 @@
 # Edit the body
 
-Read when `refine-scope` writes the body the scope owner approved.
+Replace the ticket's body with the one the scope owner approved.
 
     jira_update_issue(issueKey: "<key>", description: "<markdown>")
 

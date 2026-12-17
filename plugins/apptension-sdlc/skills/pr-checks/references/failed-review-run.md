@@ -5,8 +5,15 @@ error names no merge conflict.
 
 ## Recognise it
 
-The review failed on the current head and posted no review for it:
-`Automated Code Review` is red, and `pr status` reads
+This procedure handles a failed bundled review workflow run (an Actions check
+run, where `workflow` is non-empty in `pr status`). A red `Automated Code
+Review` commit status (`workflow` is `""`) comes from the external review gate
+when every named reviewer declares a `check` and all finished without passing,
+or when `.ai/sdlc/overlay.yaml` is misconfigured: read its commit status
+description and report it to the human instead of rerunning a workflow job.
+
+For the bundled review workflow, the review failed on the current head and
+posted no review for it: `Automated Code Review` is red, and `pr status` reads
 `automatedReview.onHead` as `false`. Every other check can be green. No
 round arrives, so nothing else in the review watch fires. `onHead` reading
 `true` means the review posted and failed after it: go back to the CI

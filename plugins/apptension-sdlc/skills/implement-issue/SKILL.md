@@ -25,20 +25,21 @@ execution method, steps 3 and 4, and steps 6 to 10. Read
 
 | Source | When |
 |---|---|
-| This session | `plan-issue` ran its gate in this session: the plan it approved and its track |
+| This session | `plan-issue` ran its gate in this session: the plan it approved, its track and its reversibility tier |
 | The ticket's Plan handoff | Every other case: `plan-issue` picked up an existing handoff under `dev-flow`, or step 2 found it standalone. Read [references/plan-handoff.md](references/plan-handoff.md) |
 
 ## 1. Read the issue
 
 Standalone only. Invoke `run-preflight` with the ticket reference, phase
-`implement`, run shape `standalone`, and that this run performs step 4. It
+`implement`, run shape `standalone`, and that this run moves the ticket to
+In progress. It
 resolves the tracker, reads the ticket through the tracker skill, runs step
 2's shared checks in the same pass, and says any stop itself. If
 `run-preflight` or the tracker skill is missing from the session, stop and
 say `apptension-sdlc` has to be installed in this harness.
 
-Done when `run-preflight` hands back the tracker, the ticket and the mode.
-Under `dev-flow`, all three come from `plan-issue`'s run in this session.
+Done when `run-preflight` hands back the tracker and the ticket.
+Under `dev-flow`, both come from `plan-issue`'s run in this session.
 
 ## 2. Pre-flight
 
@@ -49,9 +50,11 @@ Standalone only. After `run-preflight` returns, and before any branch:
    > No plan handoff on this ticket. Run `plan-issue` on it first.
 
 2. Invoke `refine-scope` to check the handoff by `Plan handoff freshness`
-   in its marker reference. A stale handoff stops the run. Name the
-   handoff and the newer Scope refined comment by their URLs and creation
-   times, and say to run `plan-issue` first.
+   in its marker reference, passing any `Delegated to the design gate`
+   lines `run-preflight` handed back. A stale handoff stops the run. Name
+   the handoff and the newer Scope refined comment by their URLs and
+   creation times, or each delegated decision the handoff leaves
+   unanswered, and say to run `plan-issue` first.
 
 3. Check the `pr-checks` skill is in the session's skill listing. Missing:
    stop before step 3 and say `apptension-sdlc` has to be installed in this
@@ -63,25 +66,24 @@ Done when the handoff is current and `pr-checks` is available.
 
 Runs before step 3 when both hold:
 
-- the plan came from `superpowers:writing-plans`: the design track, full
-  mode, architectural;
-- this run's mode is full.
+- the track is design and the approved plan splits into multiple
+  independent tasks;
+- the harness supports subagent execution.
 
-Every other run skips this section. Other plans hold no task plan for an
-execution skill to run, and reduced mode runs the plan inline per
-[references/reduced-mode.md](references/reduced-mode.md).
+Every other run skips this section and runs the approved plan inline,
+task by task.
 
 Ask once, and wait for the answer:
 
-> The plan is ready. Run it with subagent-driven development (a fresh
-> subagent per task, reviewed between tasks) or inline in this session
-> (`executing-plans`)? (subagent / inline)
+> The plan has multiple tasks. Run it with subagents (a fresh subagent per
+> task, reviewed between tasks) or inline in this session? (subagent / inline)
 
-Step 6 runs the plan under the answer: `superpowers:subagent-driven-development`
-or `superpowers:executing-plans`. Tell the skill to end its result with a
-**Deferred minors** list: every Minor finding its final review deferred, one
-line each with `path:line`, or `none`. Step 6 re-grades from that list. Done
-when the human has answered.
+Step 6 runs the plan under the answer, using a matching execution skill in
+the session when present or following the chosen approach directly. When a
+subagent execution pass runs a task review, tell it to end its result with
+a **Deferred minors** list: every Minor finding its review deferred, one
+line each with `path:line`, or `none`. Step 6 re-grades from that list.
+Done when the human has answered.
 
 ## 3. Workspace
 
@@ -103,9 +105,11 @@ nothing or you named the lines you added.
 ## 4. Board to In progress and self-assign
 
 Standalone only, before the first edit. Invoke the tracker skill's
-`Assign to me`, then its `Move the ticket` to `In progress`. The tracker
-skill carries every skip, announcement and stop. Under `dev-flow`,
-`plan-issue` did both before the gate. Done when both operations returned.
+`Assign to me`, then its `Move the ticket` to `In progress`. On GitHub,
+use `sdlc-tools board move <ref> in-progress`, not `gh project item-edit`:
+only `board move` also gives a card with no iteration the one covering
+today. The tracker skill carries every skip, announcement and stop. Under
+`dev-flow`, `plan-issue` did both before the gate. Done when both operations returned.
 
 ## 6. Implement
 
@@ -118,16 +122,33 @@ the linked files matching what the change touches. An `unknown` or absent
 row, or a missing path, gets one line naming
 `draft-vision-and-conventions`, and the run continues.
 
+Before the first edit, and again when the change reaches a path the plan
+did not name, read the repo's client overlay for the paths you touch by
+[references/overlay.md](references/overlay.md).
+
 Read a reference when its condition holds:
 
 | Condition | Read |
 |---|---|
 | The change touches user-facing UI files | [references/ui-craft.md](references/ui-craft.md) |
 | The track is micro | [references/micro-track.md](references/micro-track.md) |
-| The mode is reduced | [references/reduced-mode.md](references/reduced-mode.md) |
 
-Use `superpowers:test-driven-development` wherever the change is testable.
-This bar holds on all three tracks.
+On the design track, when the selected execution skill expects a plan file
+on disk and no file exists yet (whether the plan came from `dev-flow` in
+this session or from a Plan handoff, including when a tracked `Specs and
+plans` binding held off file writes during planning), write the approved
+plan (and any written spec) under the repo's `Specs and plans` paths (or
+`docs/specs/<YYYY-MM-DD>-<slug>-design.md` and
+`docs/plans/<YYYY-MM-DD>-<slug>.md` when that row is absent or `unknown`).
+When `Specs and plans` is absent, `unknown`, or untracked, apply step 3's
+`.gitignore` check to those directories so the working files stay
+untracked; when `Specs and plans` marks them tracked, leave them tracked
+on the branch.
+
+Work test-first wherever the change is testable: write the failing test,
+run it and watch it fail, then write the smallest code that passes. Follow
+a TDD skill in the session when present. This bar holds on all three
+tracks.
 
 - **Testable**: some automated check could observe the change fail (a
   return value, a rendered state, a generated artifact, an exit code).
@@ -139,29 +160,38 @@ This bar holds on all three tracks.
   and dark; the cards no longer overlap at the breakpoint"). It replaces a
   test, never verification.
 
+The plan states a reversibility tier (`plan-issue`'s `The reversibility
+tier`). A change that turns out to be a `One-way door` under a plan with no
+rollback plan goes back for one before any more of it is written: a schema
+or data migration, a moved auth or billing boundary, or a side effect a
+revert leaves behind. Keep the branch and the diff. Under `dev-flow`,
+return to `plan-issue`'s design gate with the change as it stands, then
+resume here on the same branch. Standalone, stop and report per
+[references/standalone.md](references/standalone.md).
+
 ### Deferred minors
 
-Runs when the execution skill ran, the bindings name a reviewer, and their
-`Automated review blocks merge` row reads `yes`. A reviewer is named by an
-`Automated reviewer` row reading `claude` or `codex`, or by a `Manual review
-trigger` row, whose bot answers a comment. Under that policy the reviewer
-files each deferred minor on a
-changed line as an inline finding, and the pull request cannot merge until
-its thread is resolved. `pr-checks` works all of a review's findings in one
-feedback round, which costs another CI and review round. Fixing them before
-the PR opens saves that round.
+Runs when a subagent execution pass ran and returned deferred minors, the
+bindings name a reviewer, and their `Automated review blocks merge` row
+reads `yes`. A reviewer is named by an `Automated reviewer` row reading
+`claude` or `codex`, or by a `Manual review trigger` row, whose bot
+answers a comment. Under that policy the reviewer files each deferred
+minor on a changed line as an inline finding, and the pull request cannot
+merge until its thread is resolved. `pr-checks` works all of a review's
+findings in one feedback round, which costs another CI and review round.
+Fixing them before the PR opens saves that round.
 
-Read the **Deferred minors** list the execution skill ended its result with.
-A result without that list: collect every Minor its final review deferred
-from its final message or its ledger, and say once that the list was
-missing. `none`, or nothing deferred, ends the step. Commit any uncommitted
-work by step 9's convention, without pushing, so the branch's diff holds
-every change. Then re-grade each deferred minor against that diff,
-`git diff origin/<integration branch>...HEAD`:
+Read the **Deferred minors** list the subagent execution pass ended its
+result with. A result without that list: collect every Minor its review
+deferred from its final message or its ledger, and say once that the list
+was missing. `none`, or nothing deferred, ends the step. Commit any
+uncommitted work by step 9's convention, without pushing, so the branch's
+diff holds every change. Then re-grade each deferred minor against that
+diff, `git diff origin/<integration branch>...HEAD`:
 
 | The minor | Do |
 |---|---|
-| Points at a line the diff adds or changes, and its fix is one test plus a few lines of code, with no new dependency | Fix it now under `superpowers:test-driven-development`: the test goes red on the minor, then green |
+| Points at a line the diff adds or changes, and its fix is one test plus a few lines of code, with no new dependency | Fix it now test-first: the test goes red on the minor, then green |
 | Anything else | Keep it deferred, for step 10's Left undone |
 
 Any other case leaves every minor deferred: no reviewer named, or a
@@ -179,8 +209,40 @@ before then, and filing needs the human's approval per `issue-authoring`.
 A finding that blocks this issue: raise it now. Under `dev-flow`, tell the
 human; standalone, per [references/standalone.md](references/standalone.md).
 
-Done when every acceptance criterion has a passing test or a QA note, and
-every deferred minor is fixed or kept for Left undone.
+### Same-defect findings
+
+A **same-defect finding** is another instance of the ticket's own defect:
+it breaks the same rule the ticket fixes, in a file in the same package,
+module or directory as a file the plan changes. A finding that breaks
+another rule, or sits outside those places, is an ordinary finding. On the
+micro track, a same-defect finding outside the named surface is an
+ordinary finding too, since fixing it would promote the change.
+
+Under `dev-flow`, once the ticket's own fix is done and before step 7, ask
+once about every same-defect finding, one line each with its `path:line`:
+
+```
+These break the same rule this ticket fixes:
+  1. `scripts/evals/report.mjs:14` — reads cases from a fixed path and
+     ignores `EVAL_CASES_DIR`.
+
+Fix each in this PR, or leave it with the other findings?
+(fix / leave per number, e.g. "1 fix")
+```
+
+| Answer | Do |
+|---|---|
+| `fix` | Fix it test-first, as the ticket's own defect, and take it off the findings list. The PR body's Summary names the fixed instances in one sentence |
+| `leave` | It stays in the findings list, and step 10 offers it with the rest |
+
+With no same-defect finding, skip the question. An instance found after
+the question, such as by step 9's pre-PR review, is an ordinary finding.
+Standalone, the run asks nothing, and each one stays a finding, per
+[references/standalone.md](references/standalone.md).
+
+Done when every acceptance criterion has a passing test or a QA note, every
+deferred minor is fixed or kept for Left undone, and under `dev-flow` every
+same-defect finding is fixed or left.
 
 ## 7. Verify
 
@@ -216,9 +278,11 @@ takes:
 trace <skill> <input>, step <n>   → reads it | passes it on | no use
 ```
 
-Run the bindings' verification commands and read the output. A failure
-goes to `superpowers:systematic-debugging`. **No PR opens on red**, with
-one exception.
+Run the bindings' verification commands and read the output. On failure,
+find the root cause before writing a fix: read the failure, form one
+hypothesis, test it, and change code only once the cause is known. Follow
+a systematic-debugging skill in the session when present. **No PR opens on
+red**, with one exception.
 
 An **environment-caused red** is a red the host causes, not the change. The
 draft PR may open on one when all four hold:
@@ -236,9 +300,7 @@ there as a real failure. A CI run that skips that suite, by a path filter or
 an affected-files check, decides nothing, and the red stays unresolved.
 
 On the micro track, read [references/micro-track.md](references/micro-track.md)
-first: it states which commands the touched paths bind. In reduced mode, read
-[references/reduced-mode.md](references/reduced-mode.md): it states the
-debugging discipline that replaces the skill.
+first: it states which commands the touched paths bind.
 
 If the optional `Verification skill` binding names a project-local
 `SKILL.md`, drive the behaviour this change touches by its instructions, on
@@ -321,13 +383,14 @@ the PR body.
 
 Runs once on the design and direct tracks, after step 7's verification bar
 is met and step 8's additions are committed, and before pushing; micro
-skips it. Read [references/pre-pr-review.md](references/pre-pr-review.md)
-and run one full-diff review of `git diff origin/<integration branch>...HEAD`,
-layering `REVIEW.md` at the repo root when present. Verify every finding
-before acting on it, fix confirmed blockers and their same-class siblings
-test-first, commit, re-run step 7's verification commands (and any step 8
-E2E specs when behaviour or specs changed), and carry confirmed non-blocking
-findings into step 10's `Left undone`.
+skips it. Read [references/pre-pr-review.md](references/pre-pr-review.md):
+build a review request for `git diff origin/<integration branch>...HEAD`,
+hand it to the review skill (the bindings' optional `Code review skill`
+row, else `review-change`), then fix the Blocking findings it returns and
+their same-class siblings test-first, commit, re-run step 7's verification
+commands (and any step 8 E2E specs when behaviour or specs changed), and
+carry Non-blocking findings into step 10's `Left undone`. An unapproved
+protected path stays Blocking whatever the review skill returns.
 
 Then push the branch:
 
@@ -361,23 +424,34 @@ Merge, never rebase, and never force-push.
 
 Then the findings. Standalone: per
 [references/standalone.md](references/standalone.md). Under `dev-flow`,
-before the PR opens, show the human every step 6 finding at once, one line
-each, in the order found:
+before the PR opens, check each step 6 finding for **open work**, an open
+issue or pull request already on it, per
+[references/open-work.md](references/open-work.md). Then show the human
+every finding at once, one line each, in the order found, with its open
+work on the line below:
 
 ```
 Found along the way, none of it filed:
   1. `src/config.ts:88` — `timeout` is read as seconds, but every caller
      passes milliseconds.
-  2. `docs/setup.md:12` — names a `make seed` target the Makefile lacks.
+  2. `tools/evals/test/checkout.test.mjs:41` — fails with `ENOBUFS` on
+     `main`.
+     Already tracked in #998 (open pull request).
+  3. `docs/setup.md:12` — names a `make seed` target the Makefile lacks.
+     Open work unknown: <the search's error>.
 
 File any of these? (numbers to file, or none)
 ```
 
-A picked number starts drafting: write the finding up in full (title,
-body, label) and put it before the human per `issue-authoring`'s gate, a
-second yes. An answer of `none` files nothing. Skipped findings go into Left
-undone as collected. Approved ones are filed now, before the PR exists, and
-noted next to Left undone once it opens.
+A picked number with open work offers a comment on that issue or pull
+request in place of a new issue, per
+[references/open-work.md](references/open-work.md). Any other picked
+number starts drafting: write the finding up in full (title, body, label)
+and put it before the human per `issue-authoring`'s gate, a second yes. An
+answer of `none` files nothing. Skipped findings go into Left undone as
+collected, each with its `Already tracked in` line when it has one. Approved
+ones are filed or commented on now, before the PR exists, and noted next to
+Left undone once it opens.
 
 Write the body per [references/pr-body.md](references/pr-body.md), which
 picks its structure and decides the Agent context comment. The body must
@@ -387,11 +461,15 @@ carry every field below, whatever the structure's source:
 |---|---|
 | Ticket reference | What the tracker skill's `Ticket reference for a pull request` returns |
 | Summary | What changed and why, ≤ 3 sentences |
-| Design decision | Design track, full mode, architectural: the design in ≤ 2 sentences plus the spec reference: its local path, and in a standalone run a link to the Plan handoff comment, which a reviewer can open. Full mode bounded, or reduced mode: the two sentences only. Direct track: why it met all four criteria. Micro track: the named surface, and whether promotion fired |
+| System diff | What the change touches, broad to narrow: the Map, the Parts and the collapsed Files, built from `sdlc-tools system-diff` per [references/pr-body.md](references/pr-body.md#system-diff) |
+| Design decision | Design track: the design in ≤ 2 sentences, plus the local spec path when one was written and, in a standalone run, a link to the Plan handoff comment so a reviewer can open it. Direct track: why it met all four criteria. Micro track: the named surface, and whether promotion fired |
 | Product decisions | Every line of the plan's **Product decisions** list, as `question → answer`, one line each, so the scope owner sees what was decided at the design gate. "None" when the plan has none |
 | Experience | UI changes: states, imagery (or no-art), motion/a11y notes, 360×640 / theme checks. Otherwise "N/A — no user-facing UI" |
-| Verification | `command → result` lines, no prose, per `superpowers:verification-before-completion` where available. An environment-caused red from step 7 adds the failure count of each full run, each failure set's rerun result, and the environmental signal |
-| Left undone | Deferred or out-of-scope work, every deferred minor step 6 kept, every confirmed non-blocking finding step 9's pre-PR review deferred, every step 6 finding the human did not file, and a `Filed:` line per approved one (`#N` under GitHub, the full ticket URL under Jira), or "Nothing" |
+| Verification | `command → result` lines from commands actually run in this session, no prose. Follow a verification-evidence skill in the session when present. An environment-caused red from step 7 adds the failure count of each full run, each failure set's rerun result, and the environmental signal |
+| Merge danger & rollback | The plan's reversibility tier, what could break unnoticed after merge, and how to undo the change: one line for `Composes` and `Extends`, the plan's four-part rollback plan for `One-way door`. See [references/pr-body.md](references/pr-body.md#merge-danger--rollback) |
+| Left undone | Deferred or out-of-scope work, every deferred minor step 6 kept, every confirmed non-blocking finding step 9's pre-PR review deferred, every step 6 finding the human did not file or comment on, a `Filed:` line per approved one (`#N` under GitHub, the full ticket URL under Jira) and a `Commented on:` line per approved comment, in the same form as `Filed:`, or "Nothing" |
+| Overlay sections | Each `prSections` entry [references/overlay.md](references/overlay.md) returned, as its own section after Left undone, filled per its `guidance`. None when the repo has no overlay or no `pr_sections` |
+| Provenance | The line `sdlc-tools provenance` prints, as the body's last line, so a metric can group pull requests by plugin release and bindings. See [references/pr-body.md](references/pr-body.md#provenance) |
 
 The title stays pure Conventional Commits, with no ticket key. Write the
 prose by `issue-authoring`'s Style rules (active voice, one name per thing,
@@ -410,9 +488,13 @@ gh pr create --draft --base <integration branch> \
 Always pass `--base` with step 3's integration branch, even when redundant.
 Post the Agent context comment now if you decided on one.
 
-Invoke the tracker skill's `Move the ticket` to `In review`. Then start the
-`pr-checks` skill's monitor loop in this same session and run it to CI's
-verdict. The PR stays in draft; a human takes it out.
+Invoke the tracker skill's `Move the ticket` to `In review`. On GitHub,
+use `sdlc-tools board move <ref> in-review`, not `gh project item-edit`.
+Then start the `pr-checks` skill's monitor loop in this same session and
+run it to CI's verdict. With the `Auto-merge` binding `off` or absent,
+the PR stays in draft and a human takes it out; with `Auto-merge` `on`,
+`pr-checks` takes a qualifying PR out of draft only when arming GitHub's
+auto-merge.
 
 Done when `pr-checks` reports CI's verdict.
 
@@ -421,9 +503,10 @@ Done when `pr-checks` reports CI's verdict.
 Covered elsewhere:
 
 - CI and review run; this session watches and fixes via `pr-checks`.
-- A human merges. Under GitHub the closing keyword closes the issue and the
-  card moves to Done; under Jira the client's integration or a human moves
-  the ticket.
+- The `Auto-merge` binding governs merging. With `Auto-merge` `off` or
+  absent, a human merges. With `Auto-merge` `on`, `pr-checks` checks
+  whether each reviewed head qualifies and arms GitHub's auto-merge.
+  Under GitHub the closing keyword closes the issue and the card moves
+  to Done; under Jira the client's integration or a human moves the
+  ticket.
 - Release and changelog.
-
-Not part of this flow: auto-merge and any automatic ready-for-review flip.

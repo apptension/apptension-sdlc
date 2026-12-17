@@ -1,0 +1,23 @@
+{
+  "apptension-sdlc": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command|write_file|edit_file",
+        "hooks": [
+          { "type": "command", "command": "uv run --quiet --project ./tools/sdlc-tools sdlc-tools hook guard --harness antigravity" }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "read_file|write_file|edit_file",
+        "hooks": [
+          { "type": "command", "command": "uv run --quiet --project ./tools/sdlc-tools sdlc-tools hook context --harness antigravity" }
+        ]
+      }
+    ],
+    "PreInvocation": [
+      { "type": "command", "command": "uv run --quiet --project ./tools/sdlc-tools sdlc-tools hook flush --harness antigravity" }
+    ]
+  }
+}

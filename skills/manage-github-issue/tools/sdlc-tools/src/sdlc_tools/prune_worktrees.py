@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-import json
 import subprocess
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from .errors import UsageError
+from . import jsontext
+from .cliargs import parse
 
 
 @dataclass(frozen=True)
@@ -121,28 +121,31 @@ def _current_worktree(cwd: Path, worktrees: list[Worktree]) -> Path | None:
 
 
 def gh_pr_status(branch: str, *, cwd: Path) -> str | None:
-    result = subprocess.run(
-        [
-            "gh",
-            "pr",
-            "list",
-            "--head",
-            branch,
-            "--state",
-            "all",
-            "--json",
-            "state,createdAt,headRefOid",
-        ],
-        cwd=cwd,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    try:
+        result = subprocess.run(
+            [
+                "gh",
+                "pr",
+                "list",
+                "--head",
+                branch,
+                "--state",
+                "all",
+                "--json",
+                "state,createdAt,headRefOid",
+            ],
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except UnicodeDecodeError:  # output that is not UTF-8 reads as no pull request
+        return None
     if result.returncode != 0:
         raise GhError(result.stderr.strip() or "gh pr list failed")
     try:
-        items = json.loads(result.stdout or "[]")
-    except json.JSONDecodeError:
+        items = jsontext.loads(result.stdout or "[]")
+    except ValueError:  # JSONDecodeError, or a number past the digit limit
         return None
     if not isinstance(items, list):
         return None
@@ -272,24 +275,9 @@ Example:
 
 
 def _parse(args: list[str]) -> tuple[bool, Path]:
-    dry_run = False
-    paths: list[str] = []
-    for arg in args:
-        if arg == "--dry-run":
-            dry_run = True
-        elif arg.startswith("-") and arg != "-":
-            raise UsageError(
-                f"prune-worktrees has no option {arg}",
-                "run `sdlc-tools prune-worktrees --help` for its arguments",
-            )
-        else:
-            paths.append(arg)
-    if len(paths) > 1:
-        raise UsageError(
-            f"prune-worktrees takes one <repo>, got {len(paths)}: {' '.join(paths)}",
-            "name one path inside the repository to sweep",
-        )
-    return dry_run, (Path(paths[0]).resolve() if paths else Path.cwd())
+    parsed = parse("prune-worktrees", args, optional=("repo",), flags=("--dry-run",))
+    repo = parsed.positionals[0] if parsed.positionals else None
+    return "--dry-run" in parsed.flags, (Path(repo).resolve() if repo else Path.cwd())
 
 
 def run(args: list[str]) -> int:

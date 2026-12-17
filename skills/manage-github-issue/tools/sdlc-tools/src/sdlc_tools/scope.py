@@ -13,10 +13,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from . import jsontext
 from .cliargs import parse
 from .errors import UsageError
 from .github import gh_json
-from .labels import Comment, collect_handoff, has_label, label_line, newest, when
+from .labels import UNKNOWN_TIME, Comment, collect_handoff, has_label, label_line, newest, when
 from .tracker import github_issue
 
 _MARKER = re.compile(r"·\s*(\d{4}-\d{2}-\d{2})\s*·\s*body\s+([0-9a-f]{12})\b")
@@ -47,7 +48,7 @@ def _unwrap_jira(raw: Any) -> dict[str, Any]:
         texts = [part.get("text") for part in raw["content"] if isinstance(part, dict)]
         text = next((t for t in texts if isinstance(t, str)), None)
         if text is not None:
-            raw = json.loads(text)
+            raw = jsontext.loads(text)
     if isinstance(raw, dict) and isinstance(raw.get("data"), dict):
         raw = raw["data"]
     if isinstance(raw, dict) and isinstance(raw.get("fields"), dict) and "description" not in raw:
@@ -57,13 +58,40 @@ def _unwrap_jira(raw: Any) -> dict[str, Any]:
     return raw
 
 
+def _jira_comment(
+    entry: dict[str, Any], key: str, path: Path, hint: str
+) -> tuple[Comment, str | None]:
+    """One saved Jira comment and its author's name. `UsageError` on a field of the wrong type."""
+    if entry.get("bodyClipped"):
+        raise UsageError(
+            f"comment {entry.get('id')} in {path} is clipped, so its label cannot be read",
+            f'read the ticket again with comments: "all" and save that response: {_JIRA_CALL}',
+        )
+    ref = f"{key} comment {entry.get('id')}"
+    body, created, author = entry.get("body"), entry.get("created"), entry.get("author")
+    if isinstance(author, dict):
+        author = author.get("displayName")
+    if not isinstance(body, str | None):
+        raise UsageError(f"{path}: {ref} has a `body` that is not text", hint)
+    # The newest marker is found by `created`, so a comment without one cannot be placed.
+    if not isinstance(created, str) or not created.strip():
+        raise UsageError(f"{path}: {ref} has no `created` time", hint)
+    if when(created) == UNKNOWN_TIME:
+        raise UsageError(f"{path}: {ref} has a `created` time it cannot read: {created}", hint)
+    if not isinstance(author, str | None):
+        raise UsageError(f"{path}: {ref} has an `author` that is not a name", hint)
+    return Comment(body or "", created, ref), author
+
+
 def jira_ticket(path: Path) -> Ticket:
     hint = f"save the full response of {_JIRA_CALL} to the file, exactly as returned"
     try:
-        raw = _unwrap_jira(json.loads(path.read_text(encoding="utf-8")))
+        raw = _unwrap_jira(jsontext.loads(path.read_text(encoding="utf-8")))
     except (OSError, ValueError) as exc:
         raise UsageError(f"{path} is not a saved jira_get_issue response: {exc}", hint) from exc
-    key = str(raw["key"])
+    key = raw["key"]
+    if not isinstance(key, str) or not key.strip():
+        raise UsageError(f"{path}: `key` is not a Jira issue key", hint)
     entries = raw.get("comments")
     if entries is None and isinstance(raw.get("comment"), dict):
         entries = raw["comment"].get("comments")
@@ -75,17 +103,9 @@ def jira_ticket(path: Path) -> Ticket:
     comments: list[Comment] = []
     authors: dict[str, str | None] = {}
     for entry in entries or []:
-        if entry.get("bodyClipped"):
-            raise UsageError(
-                f"comment {entry.get('id')} in {path} is clipped, so its label cannot be read",
-                f'read the ticket again with comments: "all" and save that response: {_JIRA_CALL}',
-            )
-        ref = f"{key} comment {entry.get('id')}"
-        author = entry.get("author")
-        if isinstance(author, dict):
-            author = author.get("displayName")
-        authors[ref] = author
-        comments.append(Comment(entry.get("body") or "", entry.get("created") or "", ref))
+        comment, author = _jira_comment(entry, key, path, hint)
+        authors[comment.url] = author
+        comments.append(comment)
     return Ticket(key, description or "", comments, authors)
 
 

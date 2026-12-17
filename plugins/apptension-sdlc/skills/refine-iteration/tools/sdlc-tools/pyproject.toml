@@ -1,0 +1,29 @@
+[project]
+name = "sdlc-tools"
+version = "0.1.0"
+description = "The mechanical steps of the SDLC skills, as one tested command-line tool"
+requires-python = ">=3.12"
+dependencies = []
+
+[project.scripts]
+sdlc-tools = "sdlc_tools.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8.3"]
+
+# uv builds a `uv_build` project with its own built-in backend when its
+# version falls in this range, so the first `uv run` needs no network. A uv
+# outside the range fetches `uv_build` from PyPI once.
+[build-system]
+requires = ["uv_build>=0.9.17,<0.13"]
+build-backend = "uv_build"
+
+[tool.uv]
+default-groups = []
+exclude-newer = "7 days"
+# scripts/check-deps.sh and scripts/check-deps.ps1 read this floor.
+required-version = ">=0.9.17"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"

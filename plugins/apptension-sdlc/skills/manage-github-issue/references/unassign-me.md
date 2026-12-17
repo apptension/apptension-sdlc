@@ -1,7 +1,6 @@
 # Unassign me
 
-Read when `refine-scope` sends a product question back under `dev-flow`,
-after step 4 assigned the dev to the ticket.
+Remove the account running this session from the ticket's assignees.
 
 ```bash
 gh issue edit <N> --remove-assignee @me

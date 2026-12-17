@@ -38,7 +38,7 @@ says why no higher layer does. A codebase finding says "highest layer".
 
 | Run | Starts | Ends |
 |---|---|---|
-| Under `setup` | `setup` offers the audit after its step 0, and the human accepts | Back in `setup`, which continues at its step 1 |
+| Under `setup` | `setup` offers the audit, and the human accepts | Back in `setup` |
 | By name | A human asks, by name or by intent | After the filing gate |
 
 The steps are the same either way.
@@ -202,7 +202,7 @@ Already filed
 
 Leave out an empty group. No findings and nothing under the other groups:
 say `No agent-readiness findings.` and end the run. Under `setup`, return
-to `setup`'s step 1.
+to `setup`.
 
 Done when the report is shown.
 
@@ -213,4 +213,4 @@ filed before the human picks numbers, and each issue gets its own yes.
 
 Done when every picked finding is filed, commented on or declined, and the
 human has a `Filed:` line with the URL for each one filed. Under `setup`,
-return to `setup`'s step 1.
+return to `setup`.

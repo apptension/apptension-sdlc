@@ -48,7 +48,7 @@ regardless.
 
 Setup runs no verification suite here. One config file does not justify a
 full lint-and-test run, and it would measure the working tree instead of
-the branch a run forks from. `implement-issue` step 7 and CI run the
+the branch a run forks from. `implement-issue`'s `Verify` and CI run the
 suite.
 
 `cezar-setup` stays a skill of its own, for re-running when `Branching

@@ -17,8 +17,11 @@ Read at step 1. Resolve every row from the repo's own configuration.
 | Automated reviewer | The GitHub Actions repository variable `AUTOMATED_REVIEWER`, after a confirmed automated-review workflow. It is exactly `claude` or `codex`. An empty or unsupported value is a configuration failure, not an `unknown` binding. Also confirm no second independently triggered automated-review workflow is active: two active reviewers are the same misconfiguration |
 | Automated review blocks merge | Read from the integration branch's rules on the code host, with or without a reviewer; see [Automated review blocks merge](#automated-review-blocks-merge) |
 | Manual review trigger | Optional. An existing `### Dev flow bindings` row, carried over verbatim while `Automated reviewer` stays `unknown`. A detected `claude` or `codex` reviewer drops the row, and the gate names the drop: `pr-checks` reads the row as "no round arrives on its own", which an automatic reviewer makes false. Otherwise the row is absent, unless the gate's question names a comment. Configuration cannot show a reviewer that runs on request, such as a GitHub App answering a `@<bot> review` comment, so only a human records it |
+| Review comment | Optional. An existing `### Dev flow bindings` row, carried over verbatim whatever `Automated reviewer` reads. Otherwise absent: no configuration shows a review comment's shape, so only a human records it |
+| Code review skill | Optional. An existing `### Dev flow bindings` row naming a skill, carried over verbatim. Otherwise absent: no configuration shows which review skill a team wants, so only a human records it. An absent row runs `review-change` for the pre-PR review |
+| Auto-merge | Optional. An existing `### Dev flow bindings` row with a value, carried over verbatim, and nothing else: setup never changes it. With no row, or a blank one, and `Code host` GitHub, the gate asks. With any other code host the row stays absent, because arming runs `gh pr merge --auto`. See [Auto-merge readiness](#auto-merge-readiness) |
 | Commit convention | The Conventional Commits prefix rate across the last ~50 subject lines |
-| Specs and plans | An existing `### Dev flow bindings` section's own value, and nothing else. With no such section, `unknown`. A `docs/superpowers/specs/` directory on disk says nothing about whether the repo ignores it, and a row naming a tracked path turns working notes into committed content. The paths and their ignore rule are a human's call |
+| Specs and plans | An existing `### Dev flow bindings` section's own value, and nothing else. With no such section, `unknown`. A planning directory on disk (such as `docs/specs/` or `docs/plans/`) says nothing about whether the repo ignores it, and a row naming a tracked path turns working notes into committed content. The paths and their ignore rule are a human's call |
 | Board | Human-supplied. Carry over an existing row that already names a board view. A carried-over row naming a project and no view is resolved at the gate like a fresh one. Otherwise `unknown` until a human names the GitHub Project, however many the `board` probe returned: the probe proves the owner has a project, and ties none of them to this repo. Under a Jira tracker the row is absent, and that is correct: Jira status transitions carry the card |
 | Task orchestrator | An existing `### Dev flow bindings` row, carried over verbatim, and nothing else. With no row, `unknown`, and the gate asks. `unknown` means this repo works its issues in live sessions, the ordinary case. See [Task orchestrator](#task-orchestrator) |
 | E2E | See [Verification and E2E](#verification-and-e2e) |
@@ -78,6 +81,28 @@ The read suggests a value, and the gate shows it with the drafted table.
 An existing row whose value differs from the read stays as it is, and the
 gate names both, so the human picks.
 
+## Auto-merge readiness
+
+When the `Auto-merge` row reads `on`, carried over or answered at the gate,
+read whether GitHub can auto-merge into the integration branch, the branch
+`Branching model` names:
+
+```text
+uv run --project "$T" sdlc-tools pr auto-merge ready <owner>/<repo> <integration branch>
+```
+
+`<owner>/<repo>` is the GitHub repository `Code host` names, read from the
+`origin` remote (`git remote get-url origin`).
+
+It reads three checks: the repository allows auto-merge, it allows squash
+merging, and the branch requires the `Automated Code Review` status check.
+The gate prints the result with one more check of its own: `Automated
+review blocks merge` reads `yes`. `pr-checks` arms only when all four hold.
+The read writes nothing, and setup never changes a repository setting:
+each `fix` line names what a repository admin changes. With the integration
+branch `unknown`, skip the read; the gate says so. A non-zero exit reads as
+every check `unknown`, with its `error:` line.
+
 ## Task orchestrator
 
 The row and this machine's state are two facts, and they stay apart:
@@ -126,7 +151,7 @@ against none fails falsely.
 - Fall back to `test:e2e` only when `e2e-setup` wrote the scaffold (status
   `ok`). A `conform` scaffold's `package.json` belongs to the repo's
   authors, and its `test:e2e` may be absent or run far more.
-- Never the granular suite: `implement-issue` step 8 runs an issue's own
+- Never the granular suite: `implement-issue`'s `E2E tests` runs an issue's own
   specs.
 - With no qualifying script, add no E2E command.
 

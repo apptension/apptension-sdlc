@@ -6,12 +6,33 @@ import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 from .cliargs import parse
 
 FILES = ("CLAUDE.md", "AGENTS.md")
+AUTO_MERGE_ROW = "Auto-merge"
 _HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 _SECTION = "dev flow bindings"
+
+
+def parse_auto_merge(value: str | None) -> Literal["off", "on"]:
+    """Parse an `Auto-merge` cell: `off` or `on`, case-insensitive.
+
+    Absent or blank means `off`. Optional surrounding single backticks are
+    allowed. Raises ValueError on any other value.
+    """
+    if value is None or not value.strip():
+        return "off"
+    text = value.strip()
+    if len(text) >= 2 and text[0] == "`" and text[-1] == "`":
+        text = text[1:-1].strip()
+    lowered = text.lower()
+    if lowered == "on":
+        return "on"
+    if lowered == "off":
+        return "off"
+    raise ValueError(f"`{AUTO_MERGE_ROW}` row is {value.strip()!r}; expected `off` or `on`")
 
 
 @dataclass(frozen=True)
@@ -29,6 +50,9 @@ class Bindings:
     def is_unknown(self, label: str) -> bool:
         value = self.rows.get(label)
         return value is not None and value.strip("` ").lower() == "unknown"
+
+    def auto_merge(self) -> Literal["off", "on"]:
+        return parse_auto_merge(self.value(AUTO_MERGE_ROW))
 
     def as_json(self) -> dict[str, object]:
         return {

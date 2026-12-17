@@ -1,7 +1,6 @@
 # Unassign me
 
-Read when `refine-scope` sends a product question back under `dev-flow`,
-after step 4 assigned the dev to the ticket.
+Clear the ticket's assignee.
 
     jira_update_issue(issueKey: "GA-240", assignee: null)
 

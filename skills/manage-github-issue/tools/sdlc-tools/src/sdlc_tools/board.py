@@ -14,10 +14,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from . import jsontext
 from .bindings import Bindings, read_bindings, repo_root
 from .cliargs import parse
 from .errors import UsageError
-from .github import gh_try
+from .github import gh_try, json_type
 from .tracker import GitHubIssue, github_issue
 
 # Each stage's slug, and the Status option it matches by default.
@@ -101,15 +102,20 @@ def _error(args: tuple[str, ...], result: Any) -> str:
     return f"gh {' '.join(args[:2])} failed: {detail}"
 
 
-def _gh_json(*args: str) -> tuple[Any, str | None]:
-    """gh's JSON output and None, or None and the gh error."""
+def _gh_json(*args: str) -> tuple[dict[str, Any] | None, str | None]:
+    """gh's JSON object and None, or None and the gh error or the malformed output."""
     result = gh_try(*args)
     if result.returncode != 0:
         return None, _error(args, result)
     try:
-        return json.loads(result.stdout or "null"), None
-    except json.JSONDecodeError:
+        data = jsontext.loads(result.stdout)
+    except ValueError:  # JSONDecodeError, or a number past the digit limit
         return None, f"gh {' '.join(args[:2])} printed no JSON: {result.stdout[:200]}"
+    if not isinstance(data, dict):
+        return None, (
+            f"gh {' '.join(args[:2])} printed {json_type(data)} where a JSON object was expected"
+        )
+    return data, None
 
 
 def _gh_ok(*args: str) -> str | None:
@@ -122,9 +128,16 @@ def _graphql(query: str, **variables: str) -> tuple[Any, str | None]:
     for name, value in variables.items():
         args += ["-f", f"{name}={value}"]
     data, error = _gh_json(*args)
-    if error is None and isinstance(data, dict) and data.get("errors"):
-        error = f"gh api graphql failed: {data['errors'][0].get('message', data['errors'])}"
-    return (data or {}).get("data") if error is None else None, error
+    if error is not None or data is None:
+        return None, error
+    if data.get("errors"):
+        return None, f"gh api graphql failed: {data['errors'][0].get('message', data['errors'])}"
+    if not isinstance(data.get("data"), dict):
+        return None, (
+            f"gh api graphql printed {json_type(data.get('data'))} as `data`, "
+            "where a JSON object was expected"
+        )
+    return data["data"], None
 
 
 ITERATIONS_QUERY = (

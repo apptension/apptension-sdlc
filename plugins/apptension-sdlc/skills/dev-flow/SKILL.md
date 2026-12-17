@@ -1,6 +1,6 @@
 ---
 name: dev-flow
-description: Use when working a ticket in this repo — a GitHub issue or a Jira ticket, per the Issue tracker binding — taking it to a draft PR. Covers pre-flight checks, branch naming, the design gate (when brainstorming can be skipped), project-board or Jira status sync, verification, and the required draft-PR body. Trigger on intent like "work issue #6", "work GA-240", "let's pick up 14", "implement this issue", "take this ticket to a PR", or a bare Jira key.
+description: Use when working a ticket in this repo — a GitHub issue or a Jira ticket, per the Issue tracker binding — taking it to a draft PR. Covers pre-flight checks, branch naming, the design gate (when full design can be skipped), project-board or Jira status sync, verification, and the required draft-PR body. Trigger on intent like "work issue #6", "work GA-240", "let's pick up 14", "implement this issue", "take this ticket to a PR", or a bare Jira key.
 requires:
   - id: dev-flow-bindings
     label: Repo bindings recorded for agents
@@ -8,7 +8,7 @@ requires:
     writes: true
     detect:
       heading: '### Dev flow bindings'
-      in: CLAUDE.md
+      in: [CLAUDE.md, AGENTS.md]
     intent: >-
       Every repo-agnostic step an agent follows has, in one place, the
       concrete values it cannot otherwise know — default branch, the
@@ -53,8 +53,9 @@ If `plan-issue`, `implement-issue`, `run-preflight`, `manage-github-issue`,
 `apptension-sdlc` has to be installed in this harness.
 
 1. Invoke `plan-issue` on the ticket, saying it runs under `dev-flow`.
-   It runs steps 1, 2, 4 and 5: read, pre-flight, In progress and
-   self-assign, and the design gate through the human's approval. When
+   It runs its `Read the issue`, `Pre-flight`, `Board to In progress and
+   self-assign` and `The design gate` steps, the gate through the human's
+   approval. When
    the ticket has a current Plan handoff, it picks that plan up and
    skips the gate. A stale handoff runs the gate, as `plan-issue` says.
    Product decisions the human sends back at the gate end the run
@@ -62,8 +63,9 @@ If `plan-issue`, `implement-issue`, `run-preflight`, `manage-github-issue`,
    and 3 do not run.
 2. Invoke `implement-issue` on the same ticket, saying it runs under
    `dev-flow`, with the plan from step 1. It asks the execution method
-   for a writing-plans plan in full mode, then runs step 3 and steps 6 to 10, through
-   the draft PR and `pr-checks`.
+   for a multi-task design-track plan when the harness supports subagents,
+   then runs its `Workspace` step and its steps from `Implement` through
+   `Draft PR, then board to In review`, which starts `pr-checks`.
 3. Invoke `log-friction` once, saying it runs under `dev-flow`, at the
    first of these in the `pr-checks` loop: the loop hands off, or the
    pull request merges. The handoff comes when the pull request is
@@ -76,11 +78,19 @@ If `plan-issue`, `implement-issue`, `run-preflight`, `manage-github-issue`,
    stop on the human's word, or a pull request closed without merging,
    ends the run without it.
 
+The `Auto-merge` binding governs merging: with `Auto-merge` `off` or
+absent, the pull request stays in draft and a human merges; with
+`Auto-merge` `on`, `pr-checks` checks each reviewed head and arms
+GitHub's auto-merge when it qualifies.
+
 A plan made in this run stays in the session, and nothing is posted to
-the ticket.
+the ticket. The acceptance criteria the gate changed are the exception:
+`plan-issue` writes them into the body on the human's yes, with a new Scope
+refined comment when one matched the old body.
 Every question both skills ask is asked here. A micro change that leaves
 its named surface goes back to `plan-issue`'s gate, then resumes at
-`implement-issue` step 6 on the same branch.
+`implement-issue`'s `Implement` on the same branch. So does a change that
+turns out to be a `One-way door` under a plan with no rollback plan.
 
 To keep the phases apart, a human runs `plan-issue` on its own, which
 posts the plan to the ticket, and later `implement-issue`, which works

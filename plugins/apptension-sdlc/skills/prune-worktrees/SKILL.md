@@ -16,7 +16,7 @@ The one operation. The caller names the checkout to sweep from.
 
 | Checkout | Called when |
 |---|---|
-| `current` | `implement-issue` step 3, before the branch or worktree is created |
+| `current` | Before the caller creates a branch or worktree |
 | `main` | `pr-checks`, when the pull request merged |
 
 1. Go to the checkout. `current`: stay where the session is. `main`: move

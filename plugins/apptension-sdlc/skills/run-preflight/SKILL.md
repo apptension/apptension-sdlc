@@ -1,13 +1,13 @@
 ---
 name: run-preflight
-description: Pre-flight for a ticket, called by plan-issue, implement-issue and dev-flow. Resolves the ticket's tracker, checks the command-line tools, reads the ticket, runs the readiness checks and picks full or reduced mode.
+description: Pre-flight for a ticket, called by plan-issue, implement-issue and dev-flow. Resolves the ticket's tracker, checks the command-line tools, reads the ticket and runs the readiness checks.
 ---
 
 # Run pre-flight
 
 Settle a ticket before any work on it: which tracker holds it, what it
-says, whether it is ready, and which mode the run takes. Stay read-only:
-the repo and the ticket end as they began.
+says and whether it is ready. Stay read-only: the repo and the ticket end
+as they began.
 
 ## Inputs
 
@@ -18,13 +18,12 @@ The caller passes all four.
 | Ticket reference | The human's argument: a number, a GitHub issue URL, a Jira key, or a Jira URL | [Step 2](#2-resolve-the-tracker), [step 4](#4-read-the-ticket) |
 | Phase | `plan` or `implement` | [Stops](#stops) |
 | Run shape | `dev-flow` or `standalone` | [Stops](#stops) |
-| Performs step 4 | Yes or no: whether the caller's run moves the ticket to In progress and assigns it | [Step 5](#5-run-the-checks), the `In progress` check |
+| Moves to In progress | Yes or no: whether the caller's run moves the ticket to In progress and assigns it | [Step 5](#5-run-the-checks), the `In progress` check |
 
 ## Stops
 
-A stop goes to the human as a conversation. In a
-standalone `implement` run, a stop ends the run with a report. The mode check in [step 6](#6-decide-the-mode) reports a mode and
-stops only where its table says.
+A stop goes to the human as a conversation. In a standalone `implement`
+run, a stop ends the run with a report.
 
 ## The tool
 
@@ -79,7 +78,7 @@ later step of the run, here and in the caller:
 |---|---|
 | Section absent | **Stop.** Say so and suggest the `setup` skill. Every value comes from the bindings |
 | Row present with the literal value `unknown` | Name the row once. If the step it feeds can be skipped without hurting the change, skip it and continue. If the step needs the value, stop, as for an absent section |
-| Row absent | The repo does not need that row, unless the step says otherwise. A repo bound before `setup` added a row lacks it, so a newer row names its fallback, the behaviour from before the row existed. Only a row with no such predecessor may stop on absent. `implement-issue` step 3's `Branching model` table is the example |
+| Row absent | The repo does not need that row, unless the step says otherwise. A repo bound before `setup` added a row lacks it, so a newer row names its fallback, the behaviour from before the row existed. Only a row with no such predecessor may stop on absent. The `Branching model` table in `implement-issue`'s `Workspace` is the example |
 
 Done when the section is found, or the run has stopped.
 
@@ -167,25 +166,33 @@ run. If `refine-scope` is missing from the session, stop and say
 |---|---|---|
 | Ticket open, no open pull request | It is closed, or an open pull request would close it. A closed or merged one does not count. On GitHub, the tracker skill's `Read the state` decides: `state` is `CLOSED`, or `openPullRequests` is not empty. On Jira, the read's status does | Stop |
 | Dependencies resolved | Open work must land first | **Stop and say so** |
-| Working tree clean, `origin` fetched | `uv run --project "$T" sdlc-tools repo check` prints `clean: false`: say each path in `changes`. Untracked files under `docs/superpowers/specs/`, `docs/superpowers/plans/` and `.superpowers/` pass. A failed fetch exits 1 | Stop |
-| Jira, when the run performs step 4: `Tracker statuses` maps `In progress` to a concrete status for the ticket's project (`none` passes) | The row is absent, has no set for the ticket's project, or `In progress` is `unknown` | **Stop** before anything moves or is assigned. The human adds the row or answers the value, or reruns `setup` |
+| Working tree clean, `origin` fetched | `uv run --project "$T" sdlc-tools repo check` prints `clean: false`: say each path in `changes`. Untracked files under the repo's untracked `Specs and plans` paths (or `docs/specs/` and `docs/plans/` when that row is absent or `unknown`) pass. A failed fetch exits 1 | Stop |
+| Jira, when the run moves the ticket to In progress: `Tracker statuses` maps `In progress` to a concrete status for the ticket's project (`none` passes) | The row is absent, has no set for the ticket's project, or `In progress` is `unknown` | **Stop** before anything moves or is assigned. The human adds the row or answers the value, or reruns `setup` |
 
 Done when every check that applies has passed, or the run has stopped.
 
-## 6. Decide the mode
+## 6. Run the overlay's checks
 
-Invoke `check-sdlc-plugins`'s `Check availability`. If `check-sdlc-plugins`
-is missing from the session, stop and say `apptension-sdlc` has to be
-installed in this harness.
+A repo may add its own pre-flight checks in its client overlay,
+`.ai/sdlc/overlay.yaml`. Read the overlay with the tool:
 
-| Result | Mode |
+```text
+uv run --project "$T" sdlc-tools overlay match
+```
+
+| Output | Do |
 |---|---|
-| `full` | Full |
-| `reduced` | Reduced. Invoke `check-sdlc-plugins`'s `Announce reduced mode` once, before anything moves |
-| A stop | **Stop**, as `check-sdlc-plugins` says it |
+| `overlay.present` is false | Done: the repo has no overlay |
+| `errors` holds entries | **Stop.** Say each entry as `path:line: message`, and say `sdlc-tools inspect` lists every problem in the overlay |
+| `warnings` holds entries | Print each entry as `path:line: message`, say the key is ignored by this install, and continue |
+| `preflight` is empty | Done |
+| `preflight` holds entries | Run each entry's `run` command from the repository root, in order, and read its output. A non-zero exit is a **stop**: say the entry's `name`, the command and the end of its output |
 
-Done when the mode is full, or reduced and announced, or the run has
-stopped.
+A client check is a read-only check, like this skill's own. When `git
+status` shows a change after one ran, say the changed paths in the stop.
+
+Done when every `preflight` command exited 0, the repo has no overlay or no
+`preflight` entry, or the run has stopped.
 
 ## 7. Hand back
 
@@ -195,6 +202,6 @@ Hand these to the caller in the session:
 |---|---|
 | Tracker | GitHub or Jira, with its skill: `manage-github-issue` or `manage-jira-ticket` |
 | Ticket | What `Read the ticket` returned |
-| Mode | Full or reduced |
+| Delegated decisions | Each `Delegated to the design gate` line `Check the scope` returned with its Ready verdict, or none |
 
 The caller runs its own pre-flight extras next, then its own next step.

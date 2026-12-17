@@ -1,11 +1,10 @@
 # Read the ticket
 
-Read when `run-preflight` reads a ticket at its step 4, or `refine-scope`
-reads one.
+Read the ticket's title, body, labels, comments and images.
 
 The caller already checked the argument's site and key prefix against the
-bindings, by `run-preflight`'s step 2 rules. One call returns the body and
-every comment:
+bindings, by `run-preflight`'s `Resolve the tracker` rules. One call returns
+the body and every comment:
 
     jira_get_issue(
       issueKey: "GA-240",

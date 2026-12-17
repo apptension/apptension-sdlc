@@ -10,9 +10,9 @@ on any track, except promotion, step 7, and step 9 below.
 
 ## Promotion
 
-Touching anything outside the named surface is a promotion (`plan-issue`,
-step 5). A companion edit is inside. Any other line in any other file is
-outside. Keep the branch and the diff; revert nothing.
+Touching anything outside the named surface is a promotion (`plan-issue`'s
+`The design gate`). A companion edit is inside. Any other line in any other
+file is outside. Keep the branch and the diff; revert nothing.
 
 | Run | Do |
 |---|---|

@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "hooks": {
+    "beforeShellExecution": [
+      { "command": "uv run --quiet --project ./tools/sdlc-tools sdlc-tools hook guard --harness cursor" }
+    ],
+    "preToolUse": [
+      { "matcher": "Write|Delete", "command": "uv run --quiet --project ./tools/sdlc-tools sdlc-tools hook guard --harness cursor" }
+    ],
+    "postToolUse": [
+      { "matcher": "Write|Delete", "command": "uv run --quiet --project ./tools/sdlc-tools sdlc-tools hook guard --harness cursor" },
+      { "matcher": "Read|Write|Delete", "command": "uv run --quiet --project ./tools/sdlc-tools sdlc-tools hook context --harness cursor" }
+    ]
+  }
+}

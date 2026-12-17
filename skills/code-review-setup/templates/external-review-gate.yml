@@ -1,0 +1,191 @@
+name: External Review Gate
+
+# Trusted default-branch gate reporting the "Automated Code Review" commit
+# status from external reviewers declared in .ai/sdlc/overlay.yaml.
+# The job never checks out pull request code: it checks out the default branch
+# for the evaluator and the overlay. GitHub loads this workflow file from the
+# default branch for every trigger below except pull_request_target, which
+# loads it from the pull request's base branch. A base branch other than the
+# default branch therefore runs its own copy of this file with
+# `statuses: write`, so protect or restrict every branch pull requests target.
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+  push:
+    paths:
+      - '.ai/sdlc/overlay.yaml'
+  check_run:
+    types: [created, rerequested, completed]
+  status: {}
+  workflow_run:
+    workflows: ["External Review Gate Relay"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Pull request number to re-evaluate
+        required: true
+        type: string
+
+concurrency:
+  group: external-review-gate-${{ github.event.pull_request.head.sha || github.event.check_run.head_sha || github.event.sha || github.event.workflow_run.head_sha || inputs.pr_number || github.sha }}
+  cancel-in-progress: false
+
+permissions:
+  actions: read
+  checks: read
+  contents: read
+  pull-requests: read
+  statuses: write
+
+jobs:
+  gate:
+    name: Evaluate external review gate
+    if: github.event_name != 'push' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      pull-requests: read
+      statuses: write
+    steps:
+      - name: Require default branch name
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          if [ -z "$DEFAULT_BRANCH" ]; then
+            echo "::error::github.event.repository.default_branch is empty; refusing to check out an unpinned ref." >&2
+            exit 1
+          fi
+
+      - name: Checkout trusted default branch files
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: |
+            .ai/sdlc/overlay.yaml
+            .github/scripts/external-review-gate.%%EXT%%
+            .github/scripts/package.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Read pull request hint from relay artifact
+        if: github.event_name == 'workflow_run'
+        id: relay
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const runId = context.payload.workflow_run?.id;
+            if (!runId) return;
+            try {
+              const { data } = await github.rest.actions.listWorkflowRunArtifacts({
+                owner,
+                repo,
+                run_id: runId,
+                per_page: 20,
+              });
+              const artifact = (data.artifacts || []).find(
+                (item) => item.name === 'external-review-gate-relay' && !item.expired,
+              );
+              if (!artifact) return;
+              if (artifact.size_in_bytes > 65536) {
+                core.warning('Ignoring oversized relay artifact.');
+                return;
+              }
+              const download = await github.rest.actions.downloadArtifact({
+                owner,
+                repo,
+                artifact_id: artifact.id,
+                archive_format: 'zip',
+              });
+              const fs = require('node:fs');
+              const { execFileSync } = require('node:child_process');
+              fs.mkdirSync('relay-in', { recursive: true });
+              fs.writeFileSync('relay-in/relay.zip', Buffer.from(download.data));
+              const jsonText = execFileSync('unzip', ['-p', 'relay-in/relay.zip', 'pr.json'], {
+                encoding: 'utf8',
+              });
+              const parsed = JSON.parse(jsonText);
+              if (Number.isInteger(parsed?.pr_number) && parsed.pr_number > 0) {
+                core.setOutput('pr_number', String(parsed.pr_number));
+              }
+            } catch (error) {
+              core.warning(`Could not read relay hint: ${error.message}`);
+            }
+
+      - name: Evaluate reviewers and publish Automated Code Review status
+        uses: actions/github-script@v7
+        env:
+          RELAY_PR_NUMBER: ${{ steps.relay.outputs.pr_number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        with:
+          script: |
+            const {
+              loadReviewersFromFile,
+              isSelfGateEvent,
+              isEventRelevant,
+              resolvePullNumbers,
+              evaluateAndPostPull,
+              postConfigFailure,
+            } = require('./.github/scripts/external-review-gate.%%EXT%%');
+            if (isSelfGateEvent({ eventName: context.eventName, payload: context.payload })) {
+              core.info('Ignoring Automated Code Review gate event.');
+              return;
+            }
+            const { owner, repo } = context.repo;
+            const loaded = loadReviewersFromFile('.ai/sdlc/overlay.yaml');
+            if (!loaded.ok) {
+              const targets = await resolvePullNumbers({
+                github,
+                owner,
+                repo,
+                eventName: context.eventName,
+                payload: context.payload,
+                relayPrNumber: process.env.RELAY_PR_NUMBER || null,
+              });
+              await postConfigFailure({
+                github,
+                owner,
+                repo,
+                pullNumbers: targets,
+                message: loaded.error,
+                targetUrl: process.env.RUN_URL,
+              });
+              core.setFailed(loaded.error);
+              return;
+            }
+            const relevance = isEventRelevant({
+              eventName: context.eventName,
+              payload: context.payload,
+              reviewers: loaded.reviewers,
+            });
+            if (!relevance.relevant) {
+              core.info(relevance.reason);
+              return;
+            }
+            const pullNumbers = await resolvePullNumbers({
+              github,
+              owner,
+              repo,
+              eventName: context.eventName,
+              payload: context.payload,
+              relayPrNumber: process.env.RELAY_PR_NUMBER || null,
+            });
+            if (pullNumbers.length === 0) {
+              core.info('No open pull request matched this event.');
+              return;
+            }
+            for (const pullNumber of pullNumbers) {
+              const result = await evaluateAndPostPull({
+                github,
+                owner,
+                repo,
+                pullNumber,
+                reviewers: loaded.reviewers,
+                targetUrl: process.env.RUN_URL,
+              });
+              core.info(JSON.stringify(result));
+            }
