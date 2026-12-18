@@ -84,13 +84,17 @@ every section.
 
 ## Agent context goes in a comment
 
-Detail for an automated reviewer (rejected alternatives and why, gate
-criteria checked, a file the diff buries) goes in a PR comment:
+Detail for an automated reviewer (dropped Blocking findings, rejected
+alternatives and why, gate criteria checked, a file the diff buries) goes
+in a PR comment:
 
-- Optional; only for real detail beyond the body. No length limit, no
-  ASD-STE rule. Invoke `leave-github-comments` before posting it and follow
-  it: the attribution note, then a blank line, then a bolded
-  `**Agent context**` line.
+- Required when the pre-PR review recorded a dropped Blocking finding, per
+  [pre-pr-review.md](pre-pr-review.md#3-act-on-the-findings). List each
+  one: its `path:line`, the defect it claimed and why it was dropped.
+- Optional otherwise; only for real detail beyond the body.
+- No length limit, no ASD-STE rule. Invoke `leave-github-comments` before
+  posting it and follow it: the attribution note, then a blank line, then a
+  bolded `**Agent context**` line.
 - Decide before `gh pr create`. A body this comment will follow carries
   `<!-- agent-context -->` on its own line, which holds the review up to 5
   minutes for the comment.
@@ -105,9 +109,14 @@ gh pr comment <N> --body "$(cat <<'EOF'
 **Agent context** — execution detail, not part of the description.
 
 <rejected alternatives, gate criteria checked, buried file paths>
+
+Blocking findings the pre-PR review dropped:
+- `<path:line>`: <the defect it claimed>. Dropped because <reason>.
 EOF
 )"
 ```
+
+Leave the dropped-findings list out when there is none.
 
 Write facts a reviewer would otherwise rediscover; reviewers check stated
 reasons against the diff.

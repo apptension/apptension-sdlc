@@ -57,6 +57,11 @@ DEFAULT_AUTO_MERGE_BLOCK_BREAKING = True
 DEFAULT_AUTO_MERGE_BLOCK_BINARY = False
 HOOKS_KEYS = ("guard", "context")
 REVIEW_KEYS = ("reviewers",)
+EVIDENCE_KEYS = ("verification", "review")
+EVIDENCE_VERIFICATION_KEYS = ("heading", "command", "phases")
+EVIDENCE_PHASE_KEYS = ("name", "command")
+EVIDENCE_REVIEW_KEYS = ("heading", "block_label", "skip_authors")
+DEFAULT_EVIDENCE_HEADING = "Verification"
 _COMMIT_TYPE = re.compile(r"[a-zA-Z][a-zA-Z0-9_-]*")
 
 
@@ -220,6 +225,57 @@ class Review:
         }
 
 
+@dataclass(frozen=True)
+class EvidencePhase:
+    name: str
+    command: str
+
+    def as_json(self) -> dict[str, str]:
+        return {"name": self.name, "command": self.command}
+
+
+@dataclass(frozen=True)
+class EvidenceVerification:
+    heading: str = DEFAULT_EVIDENCE_HEADING
+    command: str | None = None
+    phases: tuple[EvidencePhase, ...] = ()
+
+    def as_json(self) -> dict[str, object]:
+        return {
+            "heading": self.heading,
+            "command": self.command,
+            "phases": [phase.as_json() for phase in self.phases],
+        }
+
+
+@dataclass(frozen=True)
+class EvidenceReview:
+    heading: str = DEFAULT_EVIDENCE_HEADING
+    block_label: str | None = None
+    skip_authors: tuple[str, ...] = ()
+
+    def as_json(self) -> dict[str, object]:
+        return {
+            "heading": self.heading,
+            "blockLabel": self.block_label,
+            "skipAuthors": list(self.skip_authors),
+        }
+
+
+@dataclass(frozen=True)
+class EvidenceConfig:
+    declared: bool = False
+    verification: EvidenceVerification = field(default_factory=EvidenceVerification)
+    review: EvidenceReview = field(default_factory=EvidenceReview)
+
+    def as_json(self) -> dict[str, object]:
+        return {
+            "declared": self.declared,
+            "verification": self.verification.as_json(),
+            "review": self.review.as_json(),
+        }
+
+
 @dataclass
 class Loaded:
     present: bool = False
@@ -235,6 +291,8 @@ class Loaded:
     generated: list[Generated] = field(default_factory=list)
     review: Review = field(default_factory=Review)
     review_problems: list[Problem] = field(default_factory=list)
+    evidence: EvidenceConfig = field(default_factory=EvidenceConfig)
+    evidence_problems: list[Problem] = field(default_factory=list)
     notes: dict[str, Note] = field(default_factory=dict)
     problems: list[Problem] = field(default_factory=list)
     warnings: list[Problem] = field(default_factory=list)
@@ -584,15 +642,18 @@ class _OverlayLoader:
         except YamlError as exc:
             self.checker.add(exc.line, exc.message)
             self.loaded.review_problems.extend(self.loaded.problems[before:])
+            self.loaded.evidence_problems.extend(self.loaded.problems[before:])
             return None
         except (OSError, UnicodeDecodeError) as exc:
             self.checker.add(None, f"cannot read the overlay: {exc}")
             self.loaded.review_problems.extend(self.loaded.problems[before:])
+            self.loaded.evidence_problems.extend(self.loaded.problems[before:])
             return None
         if not isinstance(data, Mapping):
             line = data.line if isinstance(data, Sequence) else None
             self.checker.add(line, "the overlay must be a mapping with `version: 1`")
             self.loaded.review_problems.extend(self.loaded.problems[before:])
+            self.loaded.evidence_problems.extend(self.loaded.problems[before:])
             return None
         allowed = (
             "version",
@@ -605,13 +666,18 @@ class _OverlayLoader:
             "hooks",
             "generated",
             "review",
+            "evidence",
         )
         for key in data:
             if key not in allowed:
                 before_key = len(self.loaded.problems)
                 is_near = _report_unknown_key(self.checker, data.lines[key], key, allowed)
-                if is_near and _near_miss(key, allowed) == "review":
-                    self.loaded.review_problems.extend(self.loaded.problems[before_key:])
+                if is_near:
+                    near = _near_miss(key, allowed)
+                    if near == "review":
+                        self.loaded.review_problems.extend(self.loaded.problems[before_key:])
+                    elif near == "evidence":
+                        self.loaded.evidence_problems.extend(self.loaded.problems[before_key:])
         if "version" not in data:
             self.checker.add(data.line, "`version: 1` is required")
         elif not is_version_1(data["version"]):
@@ -898,6 +964,177 @@ class _OverlayLoader:
         self.loaded.review = Review(declared="reviewers" in value, reviewers=tuple(reviewers))
         self.loaded.review_problems.extend(self.loaded.problems[before:])
 
+    def _strict_keys(self, mapping: Mapping, allowed: tuple[str, ...], where: str) -> None:
+        listed = ", ".join(allowed)
+        for key in mapping:
+            if key not in allowed:
+                suggestion = _near_miss(key, allowed)
+                hint = f"; did you mean `{suggestion}`?" if suggestion is not None else ""
+                self.checker.add(
+                    mapping.lines[key],
+                    f"{where}: unknown key `{key}`{hint} Allowed: {listed}",
+                )
+
+    def _evidence_verification(self, raw: object, line: int | None) -> EvidenceVerification:
+        if not isinstance(raw, Mapping):
+            self.checker.add(
+                line,
+                f"`evidence.verification` must be a mapping of: {', '.join(EVIDENCE_VERIFICATION_KEYS)}",
+            )
+            return EvidenceVerification()
+        self._strict_keys(raw, EVIDENCE_VERIFICATION_KEYS, "evidence.verification")
+        heading = DEFAULT_EVIDENCE_HEADING
+        if "heading" in raw:
+            val = raw["heading"]
+            if not _text(val):
+                self.checker.add(
+                    raw.lines["heading"],
+                    "evidence.verification: `heading` must be a non-empty string",
+                )
+            else:
+                heading = str(val).strip()
+        command: str | None = None
+        if "command" in raw:
+            val = raw["command"]
+            if not _text(val):
+                self.checker.add(
+                    raw.lines["command"],
+                    "evidence.verification: `command` must be a non-empty string",
+                )
+            else:
+                command = str(val).strip()
+        phases: list[EvidencePhase] = []
+        if "phases" in raw:
+            seq = raw["phases"]
+            if not isinstance(seq, Sequence) or not seq:
+                self.checker.add(
+                    raw.lines["phases"],
+                    "evidence.verification: `phases` must be a non-empty list of phase mappings",
+                )
+            else:
+                seen_names: set[str] = set()
+                for index, item in enumerate(seq):
+                    label = f"evidence.verification.phases[{index}]"
+                    if not isinstance(item, Mapping):
+                        self.checker.add(seq.lines[index], f"{label} must be a mapping")
+                        continue
+                    self._strict_keys(item, EVIDENCE_PHASE_KEYS, label)
+                    p_name = item.get("name")
+                    p_cmd = item.get("command")
+                    ok = True
+                    if not _text(p_name) or any(ch.isspace() for ch in str(p_name)):
+                        self.checker.add(
+                            item.lines.get("name", seq.lines[index]),
+                            f"{label}: `name` must be a non-empty string with no whitespace",
+                        )
+                        ok = False
+                    if not _text(p_cmd):
+                        self.checker.add(
+                            item.lines.get("command", seq.lines[index]),
+                            f"{label}: `command` must be a non-empty string",
+                        )
+                        ok = False
+                    if not ok:
+                        continue
+                    name_str = str(p_name)
+                    lowered = name_str.lower()
+                    if lowered in seen_names:
+                        self.checker.add(
+                            item.lines["name"], f"{label}: duplicate phase name `{name_str}`"
+                        )
+                        continue
+                    seen_names.add(lowered)
+                    phases.append(EvidencePhase(name=name_str, command=str(p_cmd).strip()))
+        if "command" in raw and "phases" in raw:
+            self.checker.add(
+                line,
+                "evidence.verification: set either `command` or `phases`, not both",
+            )
+        return EvidenceVerification(heading=heading, command=command, phases=tuple(phases))
+
+    def _evidence_review(self, raw: object, line: int | None) -> EvidenceReview:
+        if not isinstance(raw, Mapping):
+            self.checker.add(
+                line,
+                f"`evidence.review` must be a mapping of: {', '.join(EVIDENCE_REVIEW_KEYS)}",
+            )
+            return EvidenceReview()
+        self._strict_keys(raw, EVIDENCE_REVIEW_KEYS, "evidence.review")
+        heading = DEFAULT_EVIDENCE_HEADING
+        if "heading" in raw:
+            val = raw["heading"]
+            if not _text(val):
+                self.checker.add(
+                    raw.lines["heading"],
+                    "evidence.review: `heading` must be a non-empty string",
+                )
+            else:
+                heading = str(val).strip()
+        block_label: str | None = None
+        if "block_label" in raw:
+            val = raw["block_label"]
+            if not _text(val) or str(val) != str(val).strip():
+                self.checker.add(
+                    raw.lines["block_label"],
+                    "evidence.review: `block_label` must be a non-empty string with no surrounding spaces",
+                )
+            else:
+                block_label = str(val)
+        skip_authors: list[str] = []
+        if "skip_authors" in raw:
+            seq = raw["skip_authors"]
+            if not isinstance(seq, Sequence):
+                self.checker.add(
+                    raw.lines["skip_authors"],
+                    "evidence.review: `skip_authors` must be a list of GitHub logins",
+                )
+            else:
+                seen_logins: set[str] = set()
+                for index, item in enumerate(seq):
+                    if not _text(item) or str(item) != str(item).strip():
+                        self.checker.add(
+                            seq.lines[index],
+                            f"evidence.review.skip_authors[{index}]: login must be a non-empty string with no surrounding spaces",
+                        )
+                        continue
+                    login = str(item)
+                    lowered = login.lower()
+                    if lowered not in seen_logins:
+                        seen_logins.add(lowered)
+                        skip_authors.append(login)
+        return EvidenceReview(
+            heading=heading, block_label=block_label, skip_authors=tuple(skip_authors)
+        )
+
+    def evidence(self, data: Mapping) -> None:
+        if "evidence" not in data:
+            return
+        before = len(self.loaded.problems)
+        value = data["evidence"]
+        if not isinstance(value, Mapping):
+            self.checker.add(
+                data.lines["evidence"],
+                f"`evidence` must be a mapping of: {', '.join(EVIDENCE_KEYS)}",
+            )
+            self.loaded.evidence = EvidenceConfig(declared=True)
+            self.loaded.evidence_problems.extend(self.loaded.problems[before:])
+            return
+        self._strict_keys(value, EVIDENCE_KEYS, "evidence")
+        verification = (
+            self._evidence_verification(value["verification"], value.lines["verification"])
+            if "verification" in value
+            else EvidenceVerification()
+        )
+        review = (
+            self._evidence_review(value["review"], value.lines["review"])
+            if "review" in value
+            else EvidenceReview()
+        )
+        self.loaded.evidence = EvidenceConfig(
+            declared=True, verification=verification, review=review
+        )
+        self.loaded.evidence_problems.extend(self.loaded.problems[before:])
+
 
 def _load_overlay(root: Path, loaded: Loaded, ids: set[str]) -> None:
     if present_but_not(root, OVERLAY_PATH, "file"):
@@ -907,6 +1144,7 @@ def _load_overlay(root: Path, loaded: Loaded, ids: set[str]) -> None:
             None, "the overlay must be a file, not a directory or a broken link"
         )
         loaded.review_problems.extend(loaded.problems[before:])
+        loaded.evidence_problems.extend(loaded.problems[before:])
         return
     if not (root / OVERLAY_PATH).is_file():
         return
@@ -916,6 +1154,7 @@ def _load_overlay(root: Path, loaded: Loaded, ids: set[str]) -> None:
         before = len(loaded.problems)
         loader.checker.add(None, "the overlay must be a file inside the repo, not a link out of it")
         loaded.review_problems.extend(loaded.problems[before:])
+        loaded.evidence_problems.extend(loaded.problems[before:])
         return
     data = loader.read()
     if data is None:
@@ -928,6 +1167,7 @@ def _load_overlay(root: Path, loaded: Loaded, ids: set[str]) -> None:
     loader.hooks(data)
     loader.generated(data)
     loader.review(data)
+    loader.evidence(data)
 
 
 def load(root: Path) -> Loaded:
@@ -940,6 +1180,29 @@ def load(root: Path) -> Loaded:
     ids = _load_notes(root, loaded)
     _load_overlay(root, loaded, ids)
     return loaded
+
+
+def parse_evidence(text: str, path: str = OVERLAY_PATH) -> tuple[EvidenceConfig, list[Problem]]:
+    """Parse and validate only the `evidence` section from raw overlay YAML text."""
+    loaded = Loaded(present=True)
+    checker = _Checker("overlay", path, loaded.problems)
+    try:
+        data = parse_yaml(text)
+    except YamlError as exc:
+        checker.add(exc.line, exc.message)
+        loaded.evidence_problems.extend(loaded.problems)
+        return loaded.evidence, loaded.evidence_problems
+    if not isinstance(data, Mapping):
+        checker.add(None, "the overlay must be a YAML mapping")
+        loaded.evidence_problems.extend(loaded.problems)
+        return loaded.evidence, loaded.evidence_problems
+    if "version" not in data or not is_version_1(data["version"]):
+        checker.add(data.lines.get("version"), "overlay `version` must be 1")
+        loaded.evidence_problems.extend(loaded.problems)
+        return loaded.evidence, loaded.evidence_problems
+    loader = _OverlayLoader(Path("."), loaded, set())
+    loader.evidence(data)
+    return loaded.evidence, loaded.evidence_problems
 
 
 # --- overlay match ------------------------------------------------------------
@@ -1009,6 +1272,7 @@ def match(loaded: Loaded, paths: list[str]) -> dict[str, object]:
         "hooks": loaded.hooks.as_json(),
         "generated": generated,
         "review": loaded.review.as_json(),
+        "evidence": loaded.evidence.as_json(),
         "errors": [problem.as_error() for problem in loaded.problems],
         "warnings": [warning.as_error() for warning in loaded.warnings],
     }
@@ -1097,6 +1361,8 @@ Output:
     review      {declared, reviewers}: whether the overlay declared
                 `review.reviewers`, and each reviewer `{login, check}` (check is
                 null when unset)
+    evidence    {declared, verification, review}: whether the overlay declared
+                `evidence`, and its resolved verification and review config
     errors      [{path, line, message}]: every problem in the overlay or a
                 note. Stop when non-empty and ask the human to run
                 `sdlc-tools inspect`; the valid parts still match
@@ -1284,6 +1550,45 @@ MATCH_SCHEMA: dict[str, object] = {
             "required": ["declared", "reviewers"],
             "additionalProperties": False,
         },
+        "evidence": {
+            "type": "object",
+            "properties": {
+                "declared": {"type": "boolean"},
+                "verification": {
+                    "type": "object",
+                    "properties": {
+                        "heading": {"type": "string"},
+                        "command": {"type": ["string", "null"]},
+                        "phases": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "name": {"type": "string"},
+                                    "command": {"type": "string"},
+                                },
+                                "required": ["name", "command"],
+                                "additionalProperties": False,
+                            },
+                        },
+                    },
+                    "required": ["heading", "command", "phases"],
+                    "additionalProperties": False,
+                },
+                "review": {
+                    "type": "object",
+                    "properties": {
+                        "heading": {"type": "string"},
+                        "blockLabel": {"type": ["string", "null"]},
+                        "skipAuthors": _STRINGS,
+                    },
+                    "required": ["heading", "blockLabel", "skipAuthors"],
+                    "additionalProperties": False,
+                },
+            },
+            "required": ["declared", "verification", "review"],
+            "additionalProperties": False,
+        },
         "errors": {"type": "array", "items": _PROBLEM},
         "warnings": {"type": "array", "items": _PROBLEM},
     },
@@ -1299,6 +1604,7 @@ MATCH_SCHEMA: dict[str, object] = {
         "hooks",
         "generated",
         "review",
+        "evidence",
         "errors",
         "warnings",
     ],

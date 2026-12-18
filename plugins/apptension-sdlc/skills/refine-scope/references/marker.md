@@ -19,8 +19,8 @@ hash.
 - `<hash>` is the body hash below, as written after the body was edited.
 - List every product decision the refinement made, the scope agreement and
   the already-built answer included. A refinement that changed nothing
-  lists the checks it confirmed. A decision the scope owner kept delegated
-  reads `<decision> → delegated to the design gate`.
+  lists the checks it confirmed. A decision the scope owner leaves to the
+  design gate reads `<decision> → delegated to the design gate`.
 - The comment stays fully visible, with no `<details>` block, so the scope
   owner and the dev read the same decisions.
 - `<owner line>` names who agreed the scope, per

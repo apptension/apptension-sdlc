@@ -14,7 +14,7 @@ The request picks the run:
 |---|---|
 | Check or triage the iteration, or asks which tickets are ready | A **check run**: steps 1 to 4. Every ticket, comment and card stays as it was |
 | Refine the iteration | A **refine run**: steps 1 to 5. Step 5 asks the questions and writes the tickets |
-| Anything that fits both, such as the skill's bare name | Steps 1 to 4, then ask whether to go on and refine |
+| Anything that fits both, such as the skill's bare name | Steps 1 to 4, then ask whether to go on and refine. Put the question from [Settle who answers](references/refine-the-tickets.md#2-settle-who-answers), when it has one, in the same message |
 
 Steps 1 to 4 are **read-only** in every run, and reports go to the session
 only. `refine-scope` owns every scope rule and every write to a ticket's
@@ -97,10 +97,11 @@ out of this session. Elsewhere, check them here one by one. Each check:
 | Posted | Each product question a comment already asks, and each comment that answers one or changes the scope: its words, author, time and link |
 | Terms | Each product term the ticket relies on, with the words that give its meaning |
 | Delivers | Each acceptance criterion in the ticket's own words, with the behaviour it delivers and the rule it sets |
+| Relies on | Each thing a criterion needs that the ticket does not deliver itself, such as a page, a feature or a rule, with the criterion's words |
 | Dependencies | Each ticket this one depends on, by `refine-scope`'s definition: its reference, the words that name it, and whether it is open |
 
-Fill Open questions, Posted, Terms, Delivers and Dependencies from the ticket on
-every verdict. A matching marker lets `Check the scope` skip the body, and
+Fill Open questions, Posted, Terms, Delivers, Relies on and Dependencies from
+the ticket on every verdict. A matching marker lets `Check the scope` skip the body, and
 the set-level checks still need them.
 
 Give the subagent the ticket's reference, these three steps and the digest
@@ -151,6 +152,10 @@ Print the report in this order:
 2. The table, one row per listed ticket. A ticket comes after the tickets
    in the iteration it depends on. Otherwise the list's order holds, also
    among the tickets of a cycle.
+   Under the table, when an Open or Planned ticket reads Ready with no
+   marker, say that its Ready
+   covers the ticket's text: a refine run also asks about the release, what
+   is already built and what the ticket displaces.
 3. **Ticket gaps**: each ticket with gaps, then each gap whole. A Changed
    ticket lists what changed, and a Not checked one its error.
 4. **Set-level gaps**: each gap with its number and every ticket it spans,

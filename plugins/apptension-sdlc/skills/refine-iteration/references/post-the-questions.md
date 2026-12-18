@@ -18,7 +18,12 @@ unanswered question:
   ticket with a `Release not in doubt` gap gets `Scope agreed` too;
 - for a ticket to refine, `Technical choices cited`, when a criterion names
   a technical choice;
-- each set-level gap that spans it, as the table in
+- for a ticket to refine, each `Displaced behaviour` gap. Run its search
+  with the one for `Not already built`, and read the results across the
+  tickets, as [step 3](refine-the-tickets.md#3-ask-the-two-iteration-questions)
+  of a run with the owner does;
+- each set-level gap that spans it, and each thing it displaces together with
+  another ticket, as the table in
   [refine-the-tickets.md](refine-the-tickets.md#4-ask-the-shared-questions)
   turns it into a question.
 
@@ -52,7 +57,7 @@ visible, with no `<details>` block, and mentions the scope owner as
 > the next time you, or someone who speaks for you, refines it.
 
 When the run holds answers the ticket's body does not, as
-[refine-the-tickets.md](refine-the-tickets.md#5-refine-each-ticket) says,
+[refine-the-tickets.md](refine-the-tickets.md#5-refine-the-tickets-in-groups) says,
 they follow under the questions:
 
 > Already decided by octocat, via hubot:

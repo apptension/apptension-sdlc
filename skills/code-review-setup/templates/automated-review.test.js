@@ -714,7 +714,79 @@ test('criteria comment skips with a reason when no issue is linked', () => {
 });
 
 test('criteria comment renders an evidenced criterion with its changed path', () => {
-  assert.match(renderCriteria([criterion()]), /\| #479 \| Posts one comment \| Evidenced \| `src\/a\.js` \|/);
+  assert.match(renderCriteria([criterion()]), /\| #479 \| Posts one comment \| Evidenced \| No explanation given\. `src\/a\.js` \|/);
+});
+
+test('criteria comment opens an evidenced cell with the explanation, then a short path list whole', () => {
+  const body = renderCriteria([criterion({ evidence: ['src/a.js', 'docs/x.md'], note: 'The new test posts twice and finds one comment' })]);
+  assert.match(body, /\| Evidenced \| The new test posts twice and finds one comment\. `src\/a\.js`, `docs\/x\.md` \|/);
+  const unchanged = renderCriteria([criterion({ basis: 'unchanged_files', evidence: ['lib/b.js'], note: 'The diff stays out of lib.' })]);
+  assert.match(unchanged, /\| Evidenced \| The diff stays out of lib\. This pull request leaves `lib\/b\.js` unchanged\. \|/);
+  const quoted = renderCriteria([criterion({ basis: 'pr_body', evidence: ['3/3'], note: 'The results line gives the count.' })], { pullBody: '3/3' });
+  assert.match(quoted, /\| Evidenced \| Author's statement in the pull request body\. The results line gives the count\. Quoted: `3\/3` \|/);
+});
+
+test('criteria comment shows three of 24 paths in the cell and all of them in a collapsed block', () => {
+  const paths = Array.from({ length: 24 }, (_, i) => `src/${i}.js`);
+  const body = renderCriteria([criterion({ evidence: paths, note: 'Each file drops the list.' })], { changedFiles: paths });
+  assert.match(body, /\| Evidenced \| Each file drops the list\. `src\/0\.js`, `src\/1\.js`, `src\/2\.js` and 21 more \|/);
+  const [table, block] = body.split('<details>');
+  assert.doesNotMatch(table, /src\/3\.js/);
+  assert.ok(block.startsWith('\n<summary>All evidence paths</summary>\n\n**#479** Posts one comment\n\n- `src/0.js`\n'));
+  assert.deepEqual(block.match(/^- `.*`$/gm), paths.map((path) => `- \`${path}\``));
+  assert.ok(body.endsWith('\n\n</details>'));
+});
+
+test('criteria comment shortens every path list it puts in a cell', () => {
+  const outside = Array.from({ length: 5 }, (_, i) => `lib/${i}.js`);
+  const three = '`lib\\/0\\.js`, `lib\\/1\\.js`, `lib\\/2\\.js` and 2 more';
+  const row = (entry, options) => renderCriteria([criterion({ evidence: outside, ...entry })], options);
+  assert.match(row(), new RegExp(`Named ${three}, which this pull request does not change\\.`));
+  assert.match(row({ basis: 'unchanged_files' }), new RegExp(`leaves ${three} unchanged\\.`));
+  assert.match(row({ basis: 'unchanged_files' }, { changedFiles: outside }), new RegExp(`changes ${three}\\.`));
+  assert.match(row({ basis: 'unchanged_files' }, { missingPaths: new Set(outside) }), new RegExp(`holds no ${three}\\.`));
+});
+
+test('criteria comment counts paths outside the diff in the cell and marks them in the block', () => {
+  const body = renderCriteria([criterion({ evidence: ['src/a.js', 'lib/b.js', 'lib/c.js'], note: 'Covered.' })]);
+  assert.match(body, /\| Covered\. `src\/a\.js`\. 2 more named paths are outside this diff\. \|/);
+  assert.match(body, /\n- `src\/a\.js`\n- `lib\/b\.js` \(outside this diff\)\n- `lib\/c\.js` \(outside this diff\)\n/);
+});
+
+test('criteria comment leaves the collapsed block out when no criterion names a path', () => {
+  assert.doesNotMatch(renderCriteria([criterion({ evidence: [] })]), /<details>/);
+  assert.doesNotMatch(renderCriteria([criterion({ basis: 'pr_body', evidence: ['3/3'] })], { pullBody: '3/3' }), /<details>/);
+});
+
+test('criteria comment says when an evidenced entry explains nothing', () => {
+  for (const note of [null, undefined, '', ' ']) assert.match(renderCriteria([criterion({ note })]), /\| Evidenced \| No explanation given\. `src\/a\.js` \|/);
+});
+
+test('criteria comment shortens only the collapsed block when the rows fit the comment limit', () => {
+  const paths = Array.from({ length: 1000 }, (_, i) => `src/${'x'.repeat(90)}${i}.js`);
+  const body = renderCriteria([criterion({ evidence: paths, note: 'All.' })], { changedFiles: paths });
+  assert.ok(body.length <= 65536);
+  assert.match(body, /\.js`\n\n<\/details>\n\nThe path list is shortened to fit GitHub's comment limit\.$/);
+  assert.doesNotMatch(body, /Truncated to fit/, 'pr-checks reads that line as missing rows');
+});
+
+test('criteria comment drops the collapsed block and says so when the rows leave it no room', () => {
+  const body = renderCriteria([criterion({ criterion: 'x'.repeat(65180), note: 'All.' })]);
+  assert.ok(body.length <= 65536);
+  assert.doesNotMatch(body, /details>/);
+  assert.match(body, /`src\/a\.js` \|\n\nThe path list is shortened to fit GitHub's comment limit\.$/);
+});
+
+test('criteria comment lists every changed file that breaks a stays-unchanged criterion', () => {
+  const files = Array.from({ length: 5 }, (_, i) => `lib/${i}.js`);
+  const body = renderCriteria([criterion({ basis: 'unchanged_files', evidence: ['lib/', 'docs/x.md'] })], { changedFiles: files });
+  assert.match(body, /\| Not evidenced \| This pull request changes `lib\/0\.js`, `lib\/1\.js`, `lib\/2\.js` and 2 more\. \|/);
+  assert.ok(body.includes(`\n- \`lib\`\n- \`docs/x.md\`\n${files.map((file) => `- \`${file}\` (changed by this pull request)`).join('\n')}\n`));
+});
+
+test('criteria comment keeps an unpaired backtick in the explanation away from the paths', () => {
+  assert.match(renderCriteria([criterion({ note: 'An open `tick' })]), /\| An open 'tick\. `src\/a\.js` \|/);
+  assert.match(renderCriteria([criterion({ note: 'Runs `npm test`.' })]), /\| Runs `npm test`\. `src\/a\.js` \|/);
 });
 
 test('criteria comment downgrades evidence that names only unchanged paths', () => {
@@ -732,7 +804,7 @@ test('criteria comment keeps a not-evidenced note', () => {
 
 test('criteria comment evidences files that stay unchanged when the diff leaves them alone', () => {
   const body = renderCriteria([criterion({ criterion: 'The prompts stay unchanged', basis: 'unchanged_files', evidence: ['./prompts/a.md', 'rules/'], note: null })]);
-  assert.match(body, /\| The prompts stay unchanged \| Evidenced \| This pull request leaves `prompts\/a\.md`, `rules` unchanged\. \|/);
+  assert.match(body, /\| The prompts stay unchanged \| Evidenced \| No explanation given\. This pull request leaves `prompts\/a\.md`, `rules` unchanged\. \|/);
 });
 
 test('criteria comment marks a stays-unchanged criterion not evidenced when the diff touches its files', () => {
@@ -758,7 +830,7 @@ test('criteria comment evidences a report the pull request body holds and calls 
     [criterion({ criterion: 'The pull request reports pass counts', basis: 'pr_body', evidence: ['| case-1 | 3/3 |', 'Codex passed all trials'] })],
     { pullBody: '## Results\r\n\r\n| case-1 |  3/3 |\r\n\r\nCodex passed\r\nall trials.' },
   );
-  assert.match(body, /\| The pull request reports pass counts \| Evidenced \| Author's statement in the pull request body: `\\\| case-1 \\\| 3\/3 \\\|`, `Codex passed all trials` \|/);
+  assert.match(body, /\| The pull request reports pass counts \| Evidenced \| Author's statement in the pull request body\. No explanation given\. Quoted: `\\\| case-1 \\\| 3\/3 \\\|`, `Codex passed all trials` \|/);
 });
 
 test('criteria comment marks a report not evidenced when the pull request body lacks the quote', () => {
@@ -802,12 +874,12 @@ test('criteria comment keeps a not-evidenced verdict whatever evidence it names'
 });
 
 test('criteria comment reads a missing basis as changed files and drops an unknown one', () => {
-  assert.match(renderCriteria([criterion({ basis: null })]), /\| Evidenced \| `src\/a\.js` \|/);
+  assert.match(renderCriteria([criterion({ basis: null })]), /\| Evidenced \| No explanation given\. `src\/a\.js` \|/);
   assert.match(renderCriteria([criterion({ basis: 'hearsay' })]), /Dropped 1 malformed entry\./);
 });
 
 test('criteria comment accepts a ./ prefixed changed path', () => {
-  assert.match(renderCriteria([criterion({ evidence: ['./docs/x.md'] })]), /\| Evidenced \| `docs\/x\.md` \|/);
+  assert.match(renderCriteria([criterion({ evidence: ['./docs/x.md'] })]), /\| Evidenced \| No explanation given\. `docs\/x\.md` \|/);
 });
 
 test('criteria comment drops and counts entries for unlinked issues', () => {

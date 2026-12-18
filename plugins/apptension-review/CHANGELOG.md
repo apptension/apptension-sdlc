@@ -1,5 +1,9 @@
 # apptension-review changelog
 
+## 0.8.0
+
+- Adds the `review-pr` skill: a diff-scoped pull request review with permanent finding IDs, severity and score tags and a ledger that later runs continue. In supervised mode the user picks the scope and approves each comment before it is posted. In automatic mode, for an automation prompt, it posts every finding, thread replies and one summary comment without asking, then ends.
+
 ## 0.7.10
 
 - The reversibility tier rule now covers CI spend. The cost of running the repo's existing CI on a pull request or its merge is not, on its own, a reason for `One-way door`. A change to CI that makes later pull requests or merges start spending money is `One-way door`. To get the new rule in an installed review prompt, re-run `code-review-setup`.

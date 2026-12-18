@@ -17,6 +17,8 @@ const CHANGED_FILES_LIMIT = 3000;
 const TRUSTED_AUTHORS = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
 // GitHub rejects an issue comment longer than this.
 const COMMENT_LIMIT = 65536;
+const CELL_PATHS = 3;
+const PATHS_CUT = "\n\nThe path list is shortened to fit GitHub's comment limit.";
 
 const REVIEW_THREAD_PAGE = `query($owner: String!, $repo: String!, $pullNumber: Int!, $cursor: String) {
   repository(owner: $owner, name: $repo) {
@@ -286,6 +288,11 @@ function cell(text) {
 function code(path) {
   return `\`${cell(path.replace(/`/g, "'"))}\``;
 }
+// The collapsed block lists every path, so a cell shows only the first few.
+function pathList(paths) {
+  const shown = paths.slice(0, CELL_PATHS).map(code).join(', ');
+  return paths.length > CELL_PATHS ? `${shown} and ${paths.length - CELL_PATHS} more` : shown;
+}
 function plural(count, one, many) {
   return count === 1 ? one : many;
 }
@@ -304,17 +311,23 @@ function checkablePath(path) {
 function unchangedPaths(entry) {
   return [...new Set(entry.evidence.map((path) => path.replace(/^\.\/(?=.)/, '').replace(/(?<=.)\/+$/, '')))];
 }
+function changedPaths(entry) {
+  return [...new Set(entry.evidence.map((path) => path.replace(/^\.\//, '')))];
+}
+function touchedFiles(named, { changedFiles, previousFiles }) {
+  return [...new Set([...changedFiles, ...previousFiles])].filter((file) => named.some((path) => file === path || file.startsWith(`${path}/`)));
+}
 function unchangedCell(entry, { changedFiles, previousFiles, missingPaths = new Set() }) {
   const named = unchangedPaths(entry);
   if (named.length === 0) return notEvidenced('Named no file that must stay unchanged.');
   const unclear = named.filter((path) => !checkablePath(path));
-  if (unclear.length > 0) return notEvidenced(`Cannot check ${unclear.map(code).join(', ')}: name each file or directory by its path from the repository root.`);
-  const touched = [...new Set([...changedFiles, ...previousFiles])].filter((file) => named.some((path) => file === path || file.startsWith(`${path}/`)));
-  if (touched.length > 0) return notEvidenced(`This pull request changes ${touched.map(code).join(', ')}.`);
+  if (unclear.length > 0) return notEvidenced(`Cannot check ${pathList(unclear)}: name each file or directory by its path from the repository root.`);
+  const touched = touchedFiles(named, { changedFiles, previousFiles });
+  if (touched.length > 0) return notEvidenced(`This pull request changes ${pathList(touched)}.`);
   const missing = named.filter((path) => missingPaths.has(path));
-  if (missing.length > 0) return notEvidenced(`This pull request's head holds no ${missing.map(code).join(', ')}.`);
+  if (missing.length > 0) return notEvidenced(`This pull request's head holds no ${pathList(missing)}.`);
   if (changedFiles.length >= CHANGED_FILES_LIMIT) return notEvidenced(`GitHub lists at most ${CHANGED_FILES_LIMIT} changed files, so the check cannot tell whether these stayed unchanged.`);
-  return { status: 'Evidenced', text: `This pull request leaves ${named.map(code).join(', ')} unchanged.` };
+  return { status: 'Evidenced', text: `This pull request leaves ${pathList(named)} unchanged.` };
 }
 function squash(text) {
   return text.replace(/\s+/g, ' ').trim();
@@ -329,33 +342,65 @@ function holdsWhole(text, quote) {
 }
 // The body is the author's claim. The check proves the quote is there, where a
 // reader sees it, and nothing about whether it is true.
-function bodyCell(entry, pullBody) {
+// `pr-checks` finds these rows by their opening words and compares every quote
+// with the current body, so the opening stays first and no quote is left out.
+function bodyCell(entry, pullBody, note) {
   const quotes = [...new Set(entry.evidence.map(squash).filter(Boolean))];
   if (quotes.length === 0) return notEvidenced('Quoted no report from the pull request body.');
   const visible = squash(String(pullBody ?? '').replace(/<!--[\s\S]*?(?:-->|$)/g, ' '));
   const missing = quotes.filter((quote) => !holdsWhole(visible, quote));
   if (missing.length > 0) return notEvidenced(`The pull request body does not hold ${missing.map(code).join(', ')}.`);
-  return { status: 'Evidenced', text: `Author's statement in the pull request body: ${quotes.map(code).join(', ')}` };
-}
-function withNote(result, note) {
-  return note && result.status === 'Evidenced' ? { ...result, text: sentences([result.text, note]) } : result;
+  return { status: 'Evidenced', text: sentences(["Author's statement in the pull request body", note, `Quoted: ${quotes.map(code).join(', ')}`]) };
 }
 function evidenceCell(entry, { changed, changedFiles, previousFiles, missingPaths, pullBody }) {
-  const named = [...new Set(entry.evidence.map((path) => path.replace(/^\.\//, '')))];
+  const named = changedPaths(entry);
   const inDiff = named.filter((path) => changed.has(path));
   const outside = named.filter((path) => !changed.has(path));
-  const note = entry.note?.trim() ? cell(entry.note.trim()) : null;
-  if (entry.status === 'not_evidenced') return notEvidenced(note || 'No evidence named.');
-  if (entry.basis === 'unchanged_files') return withNote(unchangedCell(entry, { changedFiles, previousFiles, missingPaths }), note);
-  if (entry.basis === 'pr_body') return withNote(bodyCell(entry, pullBody), note);
+  const given = entry.note?.trim() ? cell(entry.note.trim()) : null;
+  if (entry.status === 'not_evidenced') return notEvidenced(given || 'No evidence named.');
+  // An unpaired backtick would pair with the one that opens the first path.
+  const paired = given && given.split('`').length % 2 === 1;
+  const note = paired ? given : given?.replace(/`/g, "'") || 'No explanation given.';
+  if (entry.basis === 'pr_body') return bodyCell(entry, pullBody, note);
+  if (entry.basis === 'unchanged_files') {
+    const { status, text } = unchangedCell(entry, { changedFiles, previousFiles, missingPaths });
+    return { status, text: status === 'Evidenced' ? sentences([note, text]) : text };
+  }
   if (inDiff.length === 0) {
-    const text = outside.length > 0 ? `Named ${outside.map(code).join(', ')}, which this pull request does not change.` : 'Named no changed file.';
+    const text = outside.length > 0 ? `Named ${pathList(outside)}, which this pull request does not change.` : 'Named no changed file.';
     return notEvidenced(text);
   }
-  const parts = [inDiff.map(code).join(', ')];
-  if (outside.length > 0) parts.push(`Also named ${outside.map(code).join(', ')}, outside this diff.`);
-  if (note) parts.push(note);
+  const parts = [note, pathList(inDiff)];
+  if (outside.length > 0) parts.push(`${outside.length} more named ${plural(outside.length, 'path is', 'paths are')} outside this diff.`);
   return { status: 'Evidenced', text: sentences(parts) };
+}
+// Outside a table a code span shows a backslash or an entity as typed, so a
+// path here needs neither escape.
+function pathsBlock(entry, { changed, changedFiles, previousFiles }) {
+  if (entry.basis === 'pr_body') return [];
+  const unchanged = entry.basis === 'unchanged_files';
+  const named = unchanged ? unchangedPaths(entry) : changedPaths(entry);
+  const touched = new Set(unchanged ? touchedFiles(named, { changedFiles, previousFiles }) : []);
+  const mark = (path) => {
+    if (touched.has(path)) return ' (changed by this pull request)';
+    return unchanged || changed.has(path) ? '' : ' (outside this diff)';
+  };
+  const items = [...new Set([...named, ...touched])].map((path) => `- \`${path.replace(/`/g, "'").replace(/\r?\n/g, ' ')}\`${mark(path)}`);
+  return items.length > 0 ? ['', `**#${entry.issue}** ${cell(entry.criterion.trim())}`, '', ...items] : [];
+}
+// `pr-checks` reads the truncation line as missing rows, so a comment whose
+// rows all fit shortens the block and ends with another line.
+function withPathsBlock(lines, blocks) {
+  const table = lines.join('\n');
+  // ponytail: a cut can land mid-row; fine for an advisory comment this size.
+  if (table.length + PATHS_CUT.length > COMMENT_LIMIT) return `${table.slice(0, 65000)}\n\nTruncated to fit GitHub's comment limit.`;
+  if (blocks.length === 0) return table;
+  const wrap = (list) => [table, '', '<details>', '<summary>All evidence paths</summary>', ...list, '', '</details>'].join('\n');
+  const body = wrap(blocks);
+  if (body.length <= COMMENT_LIMIT) return body;
+  let room = COMMENT_LIMIT - wrap([]).length - PATHS_CUT.length;
+  const kept = blocks.slice(0, blocks.findIndex((line) => { room -= line.length + 1; return room < 0; }));
+  return `${kept.some((line) => line.startsWith('- ')) ? wrap(kept) : table}${PATHS_CUT}`;
 }
 function criteriaComment({ criteria, linkedIssues, untrustedIssues = [], changedFiles, previousFiles = [], missingPaths, pullBody, headSha }) {
   const lines = [CRITERIA_MARKER, '**Acceptance criteria check** · advisory, never blocks this pull request', ''];
@@ -369,13 +414,14 @@ function criteriaComment({ criteria, linkedIssues, untrustedIssues = [], changed
   const linked = new Set(linkedIssues);
   const changed = new Set(changedFiles);
   const list = Array.isArray(criteria) ? criteria : [];
-  const rows = []; const covered = new Set(); let malformed = 0; let unlinked = 0;
+  const rows = []; const blocks = []; const covered = new Set(); let malformed = 0; let unlinked = 0;
   for (const entry of list) {
     if (!isCriterion(entry)) { malformed += 1; continue; }
     if (!linked.has(entry.issue)) { unlinked += 1; continue; }
     covered.add(entry.issue);
     const { status, text } = evidenceCell(entry, { changed, changedFiles, previousFiles, missingPaths, pullBody });
     rows.push(`| #${entry.issue} | ${cell(entry.criterion.trim())} | ${status} | ${text} |`);
+    blocks.push(...pathsBlock(entry, { changed, changedFiles, previousFiles }));
   }
   if (rows.length > 0) lines.push('', '| Issue | Criterion | Status | Evidence |', '|---|---|---|---|', ...rows);
   const notes = [];
@@ -385,9 +431,7 @@ function criteriaComment({ criteria, linkedIssues, untrustedIssues = [], changed
   if (Array.isArray(criteria)) for (const issue of linkedIssues) if (!covered.has(issue)) notes.push(`No criteria came back for #${issue}.`);
   notes.push(...untrustedNotes);
   for (const note of notes) lines.push('', note);
-  const body = lines.join('\n');
-  // ponytail: a cut can land mid-row; fine for an advisory comment this size.
-  return body.length > COMMENT_LIMIT ? `${body.slice(0, 65000)}\n\nTruncated to fit GitHub's comment limit.` : body;
+  return withPathsBlock(lines, blocks);
 }
 async function upsertCriteriaComment({ github, owner, repo, pullNumber, body }) {
   const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: pullNumber, per_page: 100 });

@@ -581,7 +581,8 @@ Every install keeps, unchanged:
   evidenced only when the publisher confirms the evidence: a named path
   is in the diff, every path that must stay unchanged exists and is out of it, or
   every quote is in the body. A body quote is the author's statement, and
-  the row says so. A pull request that closes no issue gets a one-line skip. A failed
+  the row says so. An evidenced row gives the provider's explanation, then
+  at most three paths, and a collapsed block lists every path. A pull request that closes no issue gets a one-line skip. A failed
   issue read in the provider job, or a failed read or write in the
   publisher, warns and leaves the published review successful. The
   criteria ride in the review's own provider call, so a provider call

@@ -23,6 +23,7 @@ from . import (
     auto_merge_ready,
     bindings,
     board,
+    evidence,
     hooks,
     inspect,
     install_record,
@@ -284,6 +285,13 @@ COMMANDS: Registry = {
                 run=pr.run_thread,
                 schema=pr.THREAD_SCHEMA,
             ),
+            "evidence": Command(
+                name="pr evidence",
+                summary="Check verification and review freshness on HEAD",
+                help=evidence.PR_EVIDENCE_HELP,
+                run=evidence.run_pr_evidence,
+                schema=evidence.PR_EVIDENCE_SCHEMA,
+            ),
             "auto-merge": Group(
                 name="pr auto-merge",
                 summary="Check whether a pull request qualifies for auto-merge",
@@ -302,6 +310,34 @@ COMMANDS: Registry = {
                         help=auto_merge_ready.HELP,
                         run=auto_merge_ready.run,
                         schema=auto_merge_ready.SCHEMA,
+                    ),
+                },
+            ),
+        },
+    ),
+    "evidence": Group(
+        name="evidence",
+        summary="Record immutable local verification and review receipts",
+        trackers="any: writes append-only receipts under git-path sdlc/evidence",
+        commands={
+            "record": Group(
+                name="evidence record",
+                summary="Run verification or log a pre-PR review receipt",
+                trackers="any: reads git and runs the configured command locally",
+                commands={
+                    "verification": Command(
+                        name="evidence record verification",
+                        summary="Run verification on a clean tree and write a receipt",
+                        help=evidence.RECORD_VERIFICATION_HELP,
+                        run=evidence.run_record_verification,
+                        schema=evidence.RECORD_VERIFICATION_SCHEMA,
+                    ),
+                    "review": Command(
+                        name="evidence record review",
+                        summary="Record reviewed and fixed commits for pre-PR review",
+                        help=evidence.RECORD_REVIEW_HELP,
+                        run=evidence.run_record_review,
+                        schema=evidence.RECORD_REVIEW_SCHEMA,
                     ),
                 },
             ),
@@ -370,8 +406,11 @@ TOPICS: Topics = {
             members=(
                 "pr status",
                 "pr thread",
+                "pr evidence",
                 "pr auto-merge check",
                 "pr auto-merge ready",
+                "evidence record verification",
+                "evidence record review",
                 "prune-worktrees",
             ),
         ),

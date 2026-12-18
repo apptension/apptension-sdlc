@@ -48,8 +48,10 @@ request's Verification field.
 
 The result must carry an edge-case grid with every mechanism marked on
 all four `check-edge-cases` axes, a verdict on each why note the request's
-Overlay lists (`kept`, `reopened`, or `undone`, which is Blocking), and
-every finding graded **Blocking** or **Non-blocking** with `path:line`.
+Overlay lists (`kept`, `reopened`, or `undone`, which is Blocking),
+every finding graded **Blocking** or **Non-blocking** with `path:line`, and
+a dropped-findings list: each dropped finding with its `path:line`, the
+defect it claimed, the reviewer's grade and the reason, or `none`.
 A `reopened` verdict on a note the request's Why-note reopenings does not
 list counts as missing. A result missing any of these goes back to
 the review skill once, naming what is missing. Still missing, run
@@ -58,8 +60,8 @@ the review skill once, naming what is missing. Still missing, run
 Then hold the Protected paths rows yourself: each row with approval
 `none` is a Blocking finding, whatever the result says.
 
-Done when a result has a complete grid, a verdict on each why note and
-graded findings, and every unapproved protected row and every `undone`
+Done when a result has a complete grid, a verdict on each why note,
+graded findings and a dropped-findings list or `none`, and every unapproved protected row and every `undone`
 why note is among its Blocking findings.
 
 ## 3. Act on the findings
@@ -85,7 +87,16 @@ the cited lines.
    `Verification skill` when behaviour changed, and any step 8 E2E specs
    that ran when behaviour or specs changed. Step 7's verification bar
    still holds.
-4. **Record Non-blocking findings.** Carry each one into step 10's
+4. **Record each dropped Blocking finding.** It is one the reviewer graded
+   Blocking and the review skill then dropped, or one you drop here because
+   the cited lines show the defect is not real or not this branch's. An
+   unapproved protected path and an `undone` why note are never dropped.
+   Carry each one, with its `path:line`, the defect it claimed and the
+   reason for the drop, into step 10's Agent context comment, per
+   [pr-body.md](pr-body.md#agent-context-goes-in-a-comment), so the CI
+   reviewer can test the reason. A dropped Non-blocking finding goes
+   nowhere.
+5. **Record Non-blocking findings.** Carry each one into step 10's
    `Left undone` field instead of widening the diff. An unrelated defect
    in untouched code may also join step 6's `Findings` list when it
    warrants a follow-up ticket.
@@ -95,7 +106,9 @@ re-verifying completes the review without starting another review. Only a
 later step 10 merge that resolves conflicts runs a fresh review of the
 resolved tree.
 
-Done when one review pass returned a complete result, every Blocking
-finding and its same-class siblings in touched code are fixed, committed
-and re-verified under step 7's bar, every doc contradiction is cleared,
-and every Non-blocking finding is recorded for step 10's `Left undone`.
+Done when one review pass returned a complete result, every confirmed
+Blocking finding and its same-class siblings in touched code are fixed,
+committed and re-verified under step 7's bar, every doc contradiction is cleared,
+every dropped Blocking finding is recorded with its reason for step 10's
+Agent context comment, and every Non-blocking finding is recorded for
+step 10's `Left undone`.

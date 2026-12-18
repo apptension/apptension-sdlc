@@ -29,6 +29,7 @@ from .github import gh_json, gh_try, gh_try_exact
 from .install_record import INSTALLED_PATH, read_installed
 from .overlay import AUTO_MERGE_SCHEMA, AutoMerge, glob_match
 from .pr import PullRef, parse_ref
+from .pr_body import parse_tier
 from .tracker import _origin_url, origin_slug
 
 BUILTIN_NEVER_PATTERNS: tuple[str, ...] = (
@@ -70,17 +71,6 @@ SKIP_MARKER_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (".Skipf(", re.compile(r"\b[A-Za-z_][A-Za-z0-9_]*\.Skipf\(")),
 )
 
-_HEADING = re.compile(r"^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$")
-_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
-_TIER_LINE = re.compile(
-    r"^\s*(?:[-*]\s+)?(?:\*\*tier:\*\*|\*\*tier\*\*\s*:|tier\s*:)\s*(.+?)\s*$",
-    re.IGNORECASE,
-)
-_TIER_VALUE = re.compile(
-    r"^(?:[`*_]+)?(composes|extends|one-way\s+door)(?:[`*_]+)?(?=$|[\s,.;:—–\-])",
-    re.IGNORECASE,
-)
-_TIER_WORD = re.compile(r"\b(composes|extends|one-way\s+door)\b", re.IGNORECASE)
 _COMMIT_TITLE = re.compile(r"^\s*([a-zA-Z][a-zA-Z0-9_-]*)(?:\(([^()\r\n]+)\))?(!)?:\s+(.+?)\s*$")
 _BINARY_FILES = re.compile(r"^Binary files .+ differ$")
 _GIT_BINARY_PATCH = "GIT binary patch"
@@ -182,120 +172,6 @@ def is_snapshot_file(path: str) -> bool:
     if "__snapshots__" in parts[:-1]:
         return True
     return glob_match("**/*.snap", path)
-
-
-def _strip_html_comment_line(line: str, in_comment: bool) -> tuple[str, bool]:
-    """Return `(visible_text, in_comment)` after stripping `<!-- ... -->` spans."""
-    out: list[str] = []
-    pos = 0
-    while pos < len(line):
-        if in_comment:
-            end = line.find("-->", pos)
-            if end == -1:
-                return "".join(out), True
-            pos = end + 3
-            in_comment = False
-        else:
-            start = line.find("<!--", pos)
-            if start == -1:
-                out.append(line[pos:])
-                break
-            out.append(line[pos:start])
-            pos = start + 4
-            in_comment = True
-    return "".join(out), in_comment
-
-
-def _visible_lines(text: str) -> list[str]:
-    """Lines of `text` outside fenced code blocks and HTML comments."""
-    kept: list[str] = []
-    fence: str | None = None
-    in_comment = False
-    for line in text.replace("\r\n", "\n").split("\n"):
-        found = _FENCE.match(line)
-        if fence is not None:
-            if (
-                found
-                and found.group(1)[0] == fence[0]
-                and len(found.group(1)) >= len(fence)
-                and not line[found.end() :].strip()
-            ):
-                fence = None
-            continue
-        if not in_comment and found:
-            fence = found.group(1)
-            continue
-        visible, in_comment = _strip_html_comment_line(line, in_comment)
-        kept.append(visible)
-    return kept
-
-
-def _extract_sections(body: str, heading_name: str) -> list[list[str]]:
-    """Every section under a markdown heading matching `heading_name` (case-insensitive)."""
-    sections: list[list[str]] = []
-    current: list[str] | None = None
-    section_level = 0
-    for line in _visible_lines(body):
-        heading = _HEADING.match(line)
-        if heading:
-            level = len(heading.group(1))
-            title = heading.group(2).strip().lower().replace("&amp;", "&")
-            if current is not None and level <= section_level:
-                sections.append(current)
-                current = None
-            if title == heading_name:
-                if current is not None:
-                    sections.append(current)
-                current = []
-                section_level = level
-            continue
-        if current is not None:
-            current.append(line)
-    if current is not None:
-        sections.append(current)
-    return sections
-
-
-def parse_tier(body: str) -> tuple[str | None, str | None]:
-    """`(tier, error_reason)` from the `Merge danger & rollback` section of `body`."""
-    sections = _extract_sections(body, "merge danger & rollback")
-    if not sections:
-        return None, "tier: PR body has no `Merge danger & rollback` section"
-    if len(sections) > 1:
-        return None, "tier: PR body has multiple `Merge danger & rollback` sections"
-
-    tier_lines = [m.group(1) for line in sections[0] if (m := _TIER_LINE.match(line))]
-    if not tier_lines:
-        return None, "tier: `Merge danger & rollback` section has no `Tier:` line"
-    if len(tier_lines) > 1:
-        return None, "tier: `Merge danger & rollback` section has multiple `Tier:` lines"
-
-    match = _TIER_VALUE.match(tier_lines[0])
-    if not match:
-        return (
-            None,
-            f"tier: unrecognized reversibility tier in `Merge danger & rollback`: {tier_lines[0]!r}",
-        )
-    raw = re.sub(r"\s+", " ", match.group(1).strip().lower())
-    tail = tier_lines[0][match.end() :]
-    if any(
-        re.sub(r"\s+", " ", other.group(1).strip().lower()) != raw
-        for other in _TIER_WORD.finditer(tail)
-    ):
-        return (
-            None,
-            (
-                f"tier: ambiguous reversibility tier in `Merge danger & rollback`: "
-                f"{tier_lines[0]!r}; name exactly one tier on the `Tier:` line and put "
-                "comparisons with other tiers in the rollback text below"
-            ),
-        )
-    canonical = {
-        "composes": "Composes",
-        "extends": "Extends",
-        "one-way door": "One-way door",
-    }[raw]
-    return canonical, None
 
 
 def parse_commit_title(title: str) -> tuple[str, bool] | None:

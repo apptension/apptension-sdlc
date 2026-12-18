@@ -711,7 +711,9 @@ test('the CI workflow calls the review after CI and owns the required check', ()
   const review = job(ci, 'review');
   assert.match(review, /name: Review\n/);
   assert.match(review, /needs: \[[^\]\n]+\]\n/, 'the review waits for the CI jobs');
-  assert.match(review, /if: \$\{\{ !cancelled\(\) && github\.event_name == 'pull_request' \}\}/);
+  // A repo may add its own condition after these two, and its own jobs to the
+  // result's needs.
+  assert.match(review, /if: \$\{\{ !cancelled\(\) && github\.event_name == 'pull_request'(?: && [^\n]+)? \}\}\n/);
   assert.match(review, /uses: (?:\.\/|[\w.-]+\/[\w.-]+\/)\.github\/workflows\/automated-code-review\.yml(?:@[\w.\/-]+)?\n/);
   assert.match(review, /ANTHROPIC_API_KEY: \$\{\{ secrets\.ANTHROPIC_API_KEY \}\}/);
   assert.match(review, /OPENAI_API_KEY: \$\{\{ secrets\.OPENAI_API_KEY \}\}/);
@@ -720,7 +722,7 @@ test('the CI workflow calls the review after CI and owns the required check', ()
 
   const result = job(ci, 'review-result');
   assert.ok(result.includes("'Automated Code Review' || 'Automated Code Review (not a pull request)'"), 'only a pull request run carries the required name');
-  assert.match(result, /needs: \[review\]/);
+  assert.match(result, /needs: \[review(?:, [\w-]+)*\]\n/);
   assert.match(result, /if: \$\{\{ always\(\) && github\.event_name == 'pull_request' \}\}/);
   assert.match(result, /permissions: \{\}/);
   assert.match(result, /REVIEW_RESULT: \$\{\{ needs\.review\.result \}\}/);

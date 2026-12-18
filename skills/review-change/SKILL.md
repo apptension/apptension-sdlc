@@ -74,7 +74,7 @@ hold under any grading rules.
 1. **Verify against the tree and the ticket.** Read the cited file and
    lines. Keep a finding only when the defect is real and the branch
    introduced or exposed it. Drop each false positive and speculative nit
-   with a one-line reason.
+   with a one-line reason, and keep the grade the reviewer gave it.
 2. **Grade.** **Blocking** is an actionable defect the diff introduces or
    exposes, an unmet acceptance criterion, a violation of `REVIEW.md`'s
    blocking bar, or a Blocking verdict from the procedure's Client overlay
@@ -106,7 +106,9 @@ Return to the caller, in this order:
 4. **Blocking** findings, then **Non-blocking** findings. Each has
    `path:line`, what breaks, and why it matters. A `doc contradiction`
    finding also names the doc line.
-5. The dropped findings, each with its one-line reason.
+5. The dropped findings, each with its `path:line`, the defect it claimed,
+   the grade the reviewer gave it and the one-line reason for the drop, or
+   `none`.
 
 One pass is the whole review: return the result, and start no second
 review. The caller runs this skill again when its tree changes in a way

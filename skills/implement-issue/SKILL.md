@@ -278,7 +278,10 @@ takes:
 trace <skill> <input>, step <n>   → reads it | passes it on | no use
 ```
 
-Run the bindings' verification commands and read the output. On failure,
+Run the bindings' verification commands and read the output. When `.ai/sdlc/overlay.yaml`
+declares `evidence:`, run each configured command through
+`sdlc-tools evidence record verification` per [references/evidence.md](references/evidence.md)
+and keep its `summaryLine` for step 10's **Verification** field. On failure,
 find the root cause before writing a fix: read the failure, form one
 hypothesis, test it, and change code only once the cause is known. Follow
 a systematic-debugging skill in the session when present. **No PR opens on
@@ -298,6 +301,10 @@ debugging path. A red that meets the bar goes into **Verification** in
 step 10, and CI's run of the same suite decides: `pr-checks` reads a red
 there as a real failure. A CI run that skips that suite, by a path filter or
 an affected-files check, decides nothing, and the red stays unresolved.
+In a repository whose `.ai/sdlc/overlay.yaml` declares `evidence:`, every
+non-zero `evidence record verification` run stays `blocked` and `pr evidence`
+does not auto-clear an environment-caused red; the configured command must
+pass on rerun or be escalated to the human.
 
 On the micro track, read [references/micro-track.md](references/micro-track.md)
 first: it states which commands the touched paths bind.
@@ -318,8 +325,9 @@ When UI files changed, affirm the craft checklist from
 [references/ui-craft.md](references/ui-craft.md) under **Experience**.
 
 Done when every command is green and its output read, or its only red
-meets the environment-caused bar above, and every new skill input's trace
-has a note for each consuming step and no open gap.
+meets the environment-caused bar above outside opted-in `evidence:` mode,
+and every new skill input's trace has a note for each consuming step and
+no open gap.
 
 ## 8. E2E tests
 
@@ -388,11 +396,16 @@ build a review request for `git diff origin/<integration branch>...HEAD`,
 hand it to the review skill (the bindings' optional `Code review skill`
 row, else `review-change`), then fix the Blocking findings it returns and
 their same-class siblings test-first, commit, re-run step 7's verification
-commands (and any step 8 E2E specs when behaviour or specs changed), and
-carry Non-blocking findings into step 10's `Left undone`. An unapproved
-protected path stays Blocking whatever the review skill returns.
+commands (and any step 8 E2E specs when behaviour or specs changed), carry
+each dropped Blocking finding and its reason into step 10's Agent context
+comment, and carry Non-blocking findings into step 10's `Left undone`. An
+unapproved protected path stays Blocking whatever the review skill returns.
 
 Then push the branch:
+
+When `.ai/sdlc/overlay.yaml` declares `evidence:`, record the completed pre-PR
+review and run `sdlc-tools pr evidence` per
+[references/evidence.md](references/evidence.md) before pushing.
 
 ```bash
 git push -u origin HEAD
@@ -480,13 +493,17 @@ met **or** explicitly deferred. A deferred criterion goes to **Left
 undone**, naming what was dropped and why. A follow-up issue for it is filed
 only where the human approved that issue.
 
+When `.ai/sdlc/overlay.yaml` declares `evidence:`, run `sdlc-tools pr evidence`
+per [references/evidence.md](references/evidence.md) against the draft body
+file before `gh pr create`.
+
 ```bash
 gh pr create --draft --base <integration branch> \
   --title "feat(scope): what changed" --body-file <path>
 ```
 
 Always pass `--base` with step 3's integration branch, even when redundant.
-Post the Agent context comment now if you decided on one.
+Post the Agent context comment now if the body carries its marker.
 
 Invoke the tracker skill's `Move the ticket` to `In review`. On GitHub,
 use `sdlc-tools board move <ref> in-review`, not `gh project item-edit`.

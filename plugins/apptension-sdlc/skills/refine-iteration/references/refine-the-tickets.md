@@ -3,8 +3,10 @@
 Read at step 5 of a refine run, with every digest and set-level gap in
 hand. The **operator** is the person running the session.
 
-Ask one question at a time, and wait for its answer. Each answer settles
-one question: offer no pick that accepts several proposals together.
+Ask every question in rounds, as step 4 of `refine-scope`'s `Refine the
+scope` says: questions that do not depend on each other go out together, and
+each takes its own answer. Steps 3, 4 and 5 stay apart, because the answers
+in one decide what the next one asks.
 
 ## 1. Pick the tickets
 
@@ -43,10 +45,9 @@ the first row that holds:
 
 | The comment | Do |
 |---|---|
-| Any comment, with no recorded owner | Ask the question, with the comment quoted and its author named |
 | By the recorded owner: the same GitHub login, ignoring letter case and a leading `@`, or the same display name on Jira | Take it as the answer, and ask nothing. Say which comment it came from |
-| By the operator's own login, from an earlier run: an `Already decided` line, or the change it gave a Started ticket's assignee | The same |
-| By anyone else | Ask the question, with the comment quoted and its author named |
+| By the operator's own GitHub login, from an earlier run, with or without a recorded owner: an `Already decided` line, or the change it gave a Started ticket's assignee | The same |
+| Any other comment, with or without a recorded owner. On Jira that includes the operator's own, since nothing maps their login to a display name | Ask the question, with the comment quoted and its author named |
 
 - An answer on one ticket settles a shared question for every ticket that
   shares it.
@@ -62,23 +63,31 @@ Done when the operator is the owner, a stand-in or neither.
 ## 3. Ask the two iteration questions
 
 Two checks in `refine-scope`'s bar need the scope owner on every ticket.
-Ask each once, over a numbered list of the tickets to refine, with titles.
-Leave out a ticket whose answer is already posted, and a Started ticket,
-since its work is under way. A Started ticket with a `Release not in doubt`
-gap stays in the release question. Quote the words behind that gap:
+Ask each once, both in one round, over a numbered list of the tickets to
+refine, with titles. Leave out of each question a ticket whose answer to it
+is already posted, and a Started ticket, since its work is under way. A
+Started ticket with a `Release not in doubt` gap stays in the release
+question.
+
+First search the product's repository, when the session runs in it, for two
+things on each ticket to refine: what it asks for, and what it displaces, per
+`Displaced behaviour` in the bar. The first goes into the questions below.
+Keep the second for steps 4 and 5, and read it across the tickets: what two
+of them displace together can be lost when neither loses it alone, such as
+an action whose two buttons sit on two pages that both go.
+
+Quote the words behind a release gap, and what the search found:
 
 > 1. #41 Partner page
 > 2. #45 Gift cards. Its body says "not yet signed off"
 >
-> Do all of these belong in the current release? Name any that do not, and I
-> post a comment on each that says so.
-
-Then search the product's repository for what each remaining ticket asks
-for, when the session runs in it, and ask over the remaining tickets:
-
-> The code already has something close to one of these: #42, `follow.ts:18`
-> lets a user follow a venue. Does the product already do what any of these
-> tickets asks? Name any it does, and I post a comment on each that says so.
+> Question 1. Do all of these belong in the current release? Name any that do
+> not, and I post a comment on each that says so.
+>
+> Question 2. The code already has something close to one of these: #45,
+> `vouchers.ts:18` lets a guest buy a voucher. Does the product already do
+> what any of these tickets asks? Name any it does, and I post a comment on
+> each that says so.
 
 With no repository to search, say so in the question. With nothing found,
 say that.
@@ -99,7 +108,8 @@ sent, to each question that listed it.
 ## 4. Ask the shared questions
 
 A set-level gap becomes a **shared question**, asked once for every ticket
-it spans:
+it spans. So does a thing that two or more tickets displace. Ask them all in
+one round, apart from a question that waits on another one's answer:
 
 | Gap | Ask |
 |---|---|
@@ -107,6 +117,8 @@ it spans:
 | Term with two meanings | Which meaning holds, or which term |
 | Overlapping tickets | Which ticket delivers the behaviour, or which rule holds |
 | Dependency order, a cycle | Which dependency goes |
+| Unstated dependency | Whether the one ticket waits on the other. A yes writes "Depends on <ref>" into its body. A no writes what the criterion relies on instead, so no later run asks again |
+| A thing that several tickets displace | What happens to it, and which ticket does it |
 | Dependency order, an open ticket outside the iteration | Nothing. Its line stays in the report: planning settles it |
 
 Take the exceptions out of each gap first. A gap left with one ticket is
@@ -133,36 +145,50 @@ states the answer stays out. A question sent to the scope owner reaches
 every ticket the gap spans: a settled one joins the run for that question
 alone.
 
-Then order the tickets again by the dependencies that remain, since an
-answer can drop one: a ticket comes after the tickets it waits on.
+An answer can add a dependency or drop one. When one was added, run
+`Dependency order` again, and ask about a new cycle in another round. Then
+order the tickets again: a ticket comes after the tickets it waits on.
 
 Done when every shared question has an answer or goes to the scope owner,
 and the tickets are in their new order.
 
-## 5. Refine each ticket
+## 5. Refine the tickets in groups
 
-Take the tickets one at a time, in step 4's order, so a dependency is
-refined before the tickets that wait on it. For each, invoke
-`refine-scope`'s `Refine the scope`, and pass:
+Take the tickets in step 4's order, in **groups** of up to five, so that a
+ticket is in the same group as the tickets it waits on, or a later one. For
+each group, invoke `refine-scope`'s `Refine the scope` with its tickets in
+that order, and pass who answers, from step 2, and for each ticket:
 
-- who answers, from step 2;
 - its passed answers: from posted comments and from steps 3 and 4;
+- what step 3's search found it displaces, without the things step 4 asked
+  about, or that nothing could be searched;
 - each question sent to the scope owner that this ticket shares, with the
   proposal made and the other tickets it covers;
 - the questions its comments already ask;
 - for a settled ticket, that its marker matches.
 
-That operation asks the ticket's own questions, shows the draft, gets its
-approval, and writes by state. Ask those questions plain, with the readings
-the ticket suggests and no proposed answer. Three things stay unasked: a
-`Dependencies ready` gap, which the other ticket settles; a `Scope
-refinement: required` gap, which the marker settles; and on a Started
+That operation asks the group's own questions in rounds, checks and shows
+the drafts together, gets an approval for each, and writes by state. Ask
+those questions plain, with the readings the ticket suggests and no proposed
+answer. A question that two drafts raise is asked once. Three things stay
+unasked: a `Dependencies ready` gap, which the other ticket settles; a
+`Scope refinement: required` gap, which the marker settles; and on a Started
 ticket `Not already built`, and `Scope agreed` unless it has a `Release not
-in doubt` gap. When a question goes out on
-a ticket that reads Ready now, say with the draft that posting it makes the
-ticket Not ready until the owner answers. Finish one ticket, its marker
-or its questions posted, before the next one starts: an interrupted run
-then keeps every finished ticket.
+in doubt` gap. When a question goes out on a ticket that reads Ready now,
+say with the draft that posting it makes the ticket Not ready until the
+owner answers.
+
+Write one ticket to its end, its marker or its questions posted, before the
+next one. A draft the owner sends back is reworked and shown again alone.
+Meanwhile write the approved ones, apart from a ticket that waits on the one
+sent back. Finish the group before the next one starts: an interrupted run
+then keeps every finished group.
+
+When an answer in this step adds a dependency, run `Dependency order` again
+before the next write, and ask about a new cycle as step 4 does. Then order
+the tickets not yet written. A ticket that now waits on one in a later group
+keeps its approval, is asked nothing more, and is written right after the
+ticket it waits on.
 
 What it leaves behind:
 

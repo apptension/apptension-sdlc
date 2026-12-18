@@ -31,13 +31,15 @@ they stand in for the rule, fail.
 
 `Check the scope` runs the rows marked **ticket-only**: a reader decides
 them from the ticket and its dependencies alone. `Refine the scope` runs
-every row, because the other three need the scope owner.
+every row, because the other four need the scope owner or a search of the
+product's code.
 
 | Check | A ticket fails when | Runs in |
 |---|---|---|
 | Scope agreed | The scope owner has not agreed that the ticket belongs in the current release | `Refine the scope`. The marker records the agreement |
 | Release not in doubt | The body itself says nobody has settled whether the ticket gets built: "candidate for this release", "not yet signed off", "if the client approves". Or a comment newer than the newest Scope refined comment takes the ticket out: a [Left out comment](marker.md#the-left-out-comment) in force, or the recorded owner's own comment saying it is not in the release or already built. The answers to `Scope agreed` and `Not already built` settle this gap too, so ask nothing more for it | Ticket-only |
 | Not already built | The product already does what the ticket asks | `Refine the scope`. The marker records the answer |
+| Displaced behaviour | The ticket removes, replaces, moves or limits something the product has, and the body does not say what happens to a thing that depends on it today. Or something the ticket leaves in place contradicts a criterion. [Displaced behaviour](#displaced-behaviour) says how to find both | `Refine the scope`. The marker records each answer |
 | Testable criteria | A checkbox cannot be marked pass or fail as written: a vague quality ("sensible", "relevant", "important", "fast"), or a planning note posing as a criterion ("deprioritized, keep that step manual") | Ticket-only |
 | No open decision | The body leaves a product decision open: an open-questions section, "TBD", "to be confirmed", "confirmed with the client before implementation", "needs a value before build", a placeholder such as "a defined retention window" or "a configurable default" with no value, a criterion blocked on an unanswered question, or "e.g." standing in for a rule. A [delegated decision](#decisions-delegated-to-the-design-gate) is not open | Ticket-only |
 | Self-contained | A criterion relies on a decision written somewhere the reader cannot see: "per the agreed revision", "as discussed", "the usual limits" | Ticket-only |
@@ -48,6 +50,47 @@ every row, because the other three need the scope owner.
 | Technical choices cited | A criterion names a technical choice, such as a framework, a provider or a rendering method, without the client or contract requirement behind it | `Refine the scope`. A dev-side check ignores it: the dev may have made the choice |
 | One outcome | The ticket branches on a feasibility answer: "if GO, build X; if NO-GO, build Y" | Ticket-only |
 | Dependencies ready | A ticket this one depends on fails a ticket-only check | Ticket-only |
+
+## Displaced behaviour
+
+A ticket says what it adds. What it **displaces** is what stops working, or
+loses its place, once it lands.
+
+1. Make two lists, in the ticket's own words: what it removes, replaces,
+   moves or limits, and each criterion that promises something about data or
+   a part the product already has, such as "the list shows every task". With
+   both empty, the check passes.
+2. When the session runs in the product's repository, search its code for
+   what depends on each item on the first list:
+
+   | Kind | Look for |
+   |---|---|
+   | Ways in | The home or default page, links, buttons, shortcuts and notifications that open it |
+   | Settings | A setting, default or limit that configures it |
+   | Actions | An action a user can take only there, such as a bulk action or an export |
+   | Information | Anything a user can read only there |
+
+3. Search the same code for what would break each criterion on the second
+   list and stays in place: a default, a limit, a filter or a permission.
+   "The list shows every task" fails while a default limit stops the list at
+   10 rows.
+4. Keep only what the ticket breaks and the body does not settle: a user
+   loses it, it leads nowhere, it has nothing left to act on, or it
+   contradicts a criterion. What can go on working as it does today stays as
+   it is, and raises no question. Internals, such as types, tests and routes
+   nobody opens, stay with the dev.
+
+Each thing kept is one gap, with its path. Things that one answer settles are
+one gap.
+
+> Displaced behaviour: the ticket removes the Orders page, which is the home
+> page today (`routes.ts:33`). The body does not say what opens instead.
+
+With no repository to search, a ticket with anything on the first list has
+one gap: nothing was searched, and the scope owner has to say what else
+depends on those items and what happens to each of those things, or that
+nothing does. A thing they name without saying what happens to it is still a
+gap. The second list raises no gap there.
 
 ## Decisions delegated to the design gate
 
@@ -116,7 +159,8 @@ tickets stay out, except as a dependency, which passes.
 | Shared question | Two or more tickets leave the same product question unanswered, in the same words or not. A [delegated decision](#decisions-delegated-to-the-design-gate) counts: each ticket's design gate could answer it differently |
 | Term with two meanings | Two tickets use one product term with different meanings ("partner": the venue in one, the venue's company in the other), or name one thing with two terms |
 | Dependency order | Tickets depend on each other in a cycle, a ticket that depends on itself included, or a ticket depends on an open ticket outside the iteration |
-| Overlapping tickets | Two tickets each have a criterion that delivers the same behaviour, or their criteria set opposite rules for one behaviour. Work on the same screen with different behaviour passes. So does a ticket that depends on the other and says it extends or replaces that behaviour: the order settles which rule holds |
+| Unstated dependency | A criterion of one ticket relies on something another ticket in the set delivers, and neither ticket names the other as a dependency. Saying that the other ticket covers it names none. Something the product already has passes. Each pair of tickets is one gap |
+| Overlapping tickets | Two tickets each have a criterion that delivers the same behaviour, or their criteria set opposite rules for one behaviour. Work on the same screen with different behaviour passes. So does a ticket that depends on the other and says it extends or replaces that behaviour: the order settles which rule holds. So does one that says the other ticket decides that behaviour |
 
 A dependency is what [Dependencies](#dependencies) says it is.
 
@@ -129,5 +173,5 @@ that waits on it.
 
 > Dependency order: #12 depends on #15, #15 depends on #12.
 
-A set-level gap changes no ticket's verdict. Done when all four checks have
+A set-level gap changes no ticket's verdict. Done when all five checks have
 passed or produced their gaps.

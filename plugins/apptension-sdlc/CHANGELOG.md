@@ -1,5 +1,26 @@
 # apptension-sdlc changelog
 
+## 0.59.0
+
+- `implement-issue` now lists each Blocking finding its pre-PR review dropped, with the reason, in the pull request's Agent context comment, so the CI reviewer can test that reason. `review-change` returns the reviewer's grade with each dropped finding. A skill named in the `Code review skill` binding must return its dropped findings or `none`; without that list, `implement-issue` runs `review-change` instead.
+
+## 0.58.0
+
+- Adds opt-in verification and review freshness checking (`sdlc-tools pr evidence` and `sdlc-tools evidence record`) driven by an optional `evidence:` section in `.ai/sdlc/overlay.yaml`, with local append-only SHA-bound receipts and PR-mode freshness and sticky block-label checks.
+
+## 0.57.0
+
+- The acceptance criteria comment explains each `Evidenced` row. The reviewer's
+  explanation comes before the paths, a row shows at most three paths and counts
+  the rest, and a collapsed block under the table lists every path. Re-run
+  `code-review-setup` to update an installed review workflow or criteria check.
+- `refine-scope` and `refine-iteration` find more open questions and ask them together. A refinement now asks what happens to whatever depends on something the ticket removes, replaces, moves or limits. It also runs every check on the new text before you approve it. An iteration check reports a ticket that relies on another one without saying so. Questions that do not depend on each other come in one message, each with its own answer, and an iteration run takes up to five tickets at a time.
+- The installed review workflow test accepts a CI file that adds its own condition to the `review` job or more jobs to `review-result`'s `needs`, so a repo can skip the review for a pull request it checks another way.
+
+## 0.56.2
+
+- On GitHub issues, `refine-iteration` no longer asks again what your own earlier run recorded when the repo names no scope owner. It still quotes and asks every other posted answer.
+
 ## 0.56.1
 
 - `check-edge-cases` now tries two more cases. A mechanism that matches text is tried against a match inside a longer word or number, and every mechanism is tried against a source that changes after it is read.

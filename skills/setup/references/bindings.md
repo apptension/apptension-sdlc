@@ -220,9 +220,10 @@ The skill name is the row's first backticked span. `implement-issue`
 hands that skill the review request `review-change` takes and expects the
 result `review-change` returns: an edge-case grid with every axis marked,
 a verdict on each why note the request lists (`kept`, `reopened`, or
-`undone`, which is Blocking), and findings graded Blocking or Non-blocking
-with `path:line`. A result without them, or a skill the session does not have, runs `review-change`
-instead. An unapproved protected path stays Blocking whichever skill
+`undone`, which is Blocking), findings graded Blocking or Non-blocking
+with `path:line`, and each finding it dropped, with its `path:line`, the
+defect it claimed, its grade and the reason, or `none`. A result without them, or a skill the session does not
+have, runs `review-change` instead. An unapproved protected path stays Blocking whichever skill
 reviews. An absent row runs `review-change`. Setup never writes or changes
 the row.
 

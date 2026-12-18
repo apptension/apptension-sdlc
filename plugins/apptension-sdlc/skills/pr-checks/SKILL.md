@@ -992,8 +992,11 @@ from `headRefOid`, as `refused`.
      statement in the pull request body`, read
      `gh pr view <N> --json body` before arming and on every poll while
      armed: a quote the body no longer holds fails this precondition. The
-     row shows a backtick as `'`. A comment that ends `Truncated to fit
-     GitHub's comment limit.` fails it too, since rows are missing.
+     quotes follow the row's last `Quoted:`, or, in a row without it, the
+     opening words. The row shows a backtick as `'`. A comment that ends
+     `Truncated to fit GitHub's comment limit.` fails it too, since rows
+     are missing. One that ends `The path list is shortened to fit GitHub's
+     comment limit.` holds every row and passes.
    - Opt-out (`auto_merge.criteria_check: off`): skip this precondition
      only when `auto_merge.criteria_check` reads `off` on **both**
      `origin/<baseRefName>` and the clean checkout at `headRefOid`

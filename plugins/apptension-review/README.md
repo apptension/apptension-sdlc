@@ -27,6 +27,11 @@ what CI already catches.
   infra-review audit in parallel, scores each area 0–100, and
   writes a combined, comparable report to a git-ignored
   `.apptension-audit/` directory. Incremental on re-runs.
+- `review-pr` skill — diff-scoped PR review with permanent finding
+  IDs, severity and score tags, and a ledger that later runs
+  continue. Supervised mode posts a comment only after you approve
+  its text and placement; automatic mode, for automation prompts,
+  posts every finding and one summary comment without asking.
 
 Planned:
 

@@ -32,8 +32,10 @@ request evidences it:
 A criterion that also needs a changed file takes `changed_files`. Then for each
 criterion:
 
-- Set `status` to `"evidenced"` when its evidence is complete. Otherwise set it to
-  `"not_evidenced"` and explain what is missing in `note`.
+- Set `status` to `"evidenced"` when its evidence is complete, and write one sentence
+  in `note` that says what proves the criterion, such as the test or the changed
+  behaviour. Do not list paths in it. Otherwise set `status` to `"not_evidenced"` and
+  explain what is missing in `note`. Never leave `note` null.
 - Keep `criterion` concise and faithful to the issue's wording.
 
 Read `$GITHUB_EVENT_PATH` and set `head_sha` to the exact `pull_request.head.sha`

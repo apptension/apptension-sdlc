@@ -52,7 +52,19 @@ Add the package to `opencode.json`:
 Then choose plugins in `.opencode/apptension.json`:
 
 ```json
-{ "plugins": ["apptension-e2e-testing", "apptension-frontend-craft", "apptension-review", "apptension-sdlc", "superpowers"] }
+{ "plugins": ["apptension-e2e-testing", "apptension-frontend-craft", "apptension-review", "apptension-sdlc"] }
+```
+
+Do not list `superpowers` in `apptension.json`: it installs as its own
+OpenCode package. Add it to the same `plugin` array instead:
+
+```json
+{
+  "plugin": [
+    "apptension-sdlc-toolkit@git+https://github.com/apptension/apptension-sdlc.git",
+    "superpowers@git+https://github.com/obra/superpowers.git"
+  ]
+}
 ```
 
 ### pi
@@ -62,6 +74,13 @@ pi install git:github.com/apptension/apptension-sdlc
 ```
 
 Then choose plugins in `.pi/apptension.json`, same shape as above.
+
+Do not list `superpowers` in `apptension.json`: it installs as its own pi
+package:
+
+```
+pi install git:github.com/obra/superpowers
+```
 
 ### Kiro
 

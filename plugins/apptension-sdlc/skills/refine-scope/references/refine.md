@@ -3,10 +3,14 @@
 Read when the scope owner, or someone who speaks for them, refines a ticket
 before anyone builds it. The **operator** is the person running the session.
 
-`refine-iteration` runs this operation once per ticket. It passes who
-answers, the **passed answers**, which are scope owner decisions it already
-holds for this ticket, and the questions already sent to the scope owner.
-Steps 2 to 4 say where each one enters.
+`refine-iteration` runs this operation on a group of tickets. It passes who
+answers and, for each ticket, the **passed answers**, which are scope owner
+decisions it already holds, the questions already sent to the scope owner,
+and what its search of the code found. Steps 2 to 4 say where each one
+enters. Run steps 1 to 3 on each ticket, steps 4 and 5 once over the whole
+group, then steps 6 and 7 on each approved ticket in the order passed. A
+draft sent back for changes holds only itself and the tickets that wait on
+it.
 
 ## 1. Read the ticket
 
@@ -65,7 +69,7 @@ record for the operator.
 |---|---|
 | The operator is the scope owner | Run every step below |
 | The operator speaks for the scope owner | Run every step below. The operator's answers are the scope owner's, and the marker names both, per [the owner line](marker.md#the-owner-line) |
-| Neither | Run step 3. Draft every gap, each delegated decision and the three checks that need the scope owner as questions in one comment that [mentions the scope owner](marker.md#mention-the-owner). Show the operator the draft, and on their approval post it as step 6 posts a drafted question. Write no body, no follow-up ticket and no marker: the run ends there, Not ready |
+| Neither | Run step 3. Draft every gap, each delegated decision, `Scope agreed`, `Not already built` and `Technical choices cited` as questions in one comment that [mentions the scope owner](marker.md#mention-the-owner). Show the operator the draft, and on their approval post it as step 6 posts a drafted question. Write no body, no follow-up ticket and no marker: the run ends there, Not ready |
 
 With no recorded owner, the answer counts for this run. Close the run by
 saying that `setup` records the scope owner when asked, so the next run
@@ -76,8 +80,8 @@ for them, or is neither.
 
 ## 3. Find the gaps
 
-Run every check in [the-bar.md](the-bar.md), the three that need the scope
-owner included. Each gap becomes one product question.
+Run every check in [the-bar.md](the-bar.md), the ones `Check the scope`
+leaves out included. Each gap becomes one product question.
 
 A [delegated decision](the-bar.md#decisions-delegated-to-the-design-gate)
 is no gap. Name each one to the scope owner and ask whether it stays with
@@ -87,7 +91,9 @@ step 5 writes it into the body.
 
 For `Not already built`, when the session runs in the product's own
 repository, search it for the behaviour the ticket asks for, and put what
-you find in front of the scope owner with the question.
+you find in front of the scope owner with the question. Search for
+`Displaced behaviour` in the same pass. When the caller passed what its
+search found, use that and search no further.
 
 A gap or delegated decision that a passed answer settles is a decision
 already made: step 5 writes it, and step 4 asks nothing about it. When the
@@ -101,9 +107,24 @@ Done when every check has passed or produced its gaps.
 
 ## 4. Ask the product questions
 
-Ask the scope owner one product question at a time, and wait for each
-answer. Name the gap, quote the words that fail, and offer the readings the
-ticket suggests:
+Ask the scope owner in rounds. A **round** is one message that holds every
+open question whose wording no other open question can change. Each question
+has its own number and takes its own answer: offer no pick that settles
+several at once. Then wait for the answers.
+
+- A question that waits on another one's answer goes in a later round, and
+  so does a question an answer raises. Drop a waiting question that an
+  answer makes pointless.
+- When the question tool holds fewer questions than the round, send the
+  round as several cards, one straight after the other.
+- Take every answer given. A question left without one goes in the next
+  round.
+- When an answer needs a design, such as how two views share a page, offer
+  leaving it to the design gate as one of the answers. A question left there
+  is a [delegated decision](the-bar.md#decisions-delegated-to-the-design-gate).
+
+For each question, name the gap, quote the words that fail, and offer the
+readings the ticket suggests. In a group, name the ticket too:
 
 > Terms defined: "venue" and "partner" both appear, and the partner page is
 > the venue's page. Can a user follow a venue that is not a partner, or are
@@ -127,7 +148,7 @@ comment on the ticket already asks is still asked in the session. When it
 stays unanswered, it is not posted a second time.
 
 A no to `Scope agreed`, or a yes to whether the product already does this,
-ends the refinement: post a
+ends the ticket's refinement, whatever else the round answered: post a
 [Left out comment](marker.md#the-left-out-comment), write no body and no
 marker, and say that an already-built ticket can be closed.
 
@@ -143,13 +164,77 @@ that put the release in doubt. Remove an open-questions section once every
 question in it has a decision. Keep the ticket's own sections and wording
 wherever no decision touches them.
 
-Show the scope owner the whole draft, and the drafted questions for others,
-and wait for their approval. A change they ask for goes into the draft, and
-the whole draft goes back to them. When no decision changes the body, say
+### Check the draft
+
+Run it on every draft with a change in it, before the scope owner sees it.
+
+1. **First pass.** Run every check in [the-bar.md](the-bar.md) on the draft,
+   reading it as someone who has only the draft. `Scope agreed` and `Not
+   already built` have their answers. `Displaced behaviour` searches again
+   only for something the new text removes, replaces, moves or limits. A
+   thing step 3 missed is still a gap when you notice it here. With no
+   repository to search, the scope owner answers that check once for each
+   item on its first list. When an answer removes or replaces something else
+   the product has, ask what depends on it, and what happens to each of those
+   things. One question covers every such item. Three kinds of item raise no
+   further question: one whose dependents the owner already gave, a dependent
+   the owner said goes too, and one that an answer only moves or limits.
+2. **Second pass.** Read each decision against the others and against the
+   criteria it touches. A decision can open a question the old body did not
+   have:
+   - two things now share one page, list or limit, and the draft does not
+     say how they combine: "Orders shows the live map" and "Orders has the
+     search" leave open whether the search filters the map;
+   - something moved, and the draft does not say how a user finds it in its
+     new place;
+   - one thing takes over another's role, and the draft does not say what
+     happens to a part of the role it lacks today: "Reports becomes the home
+     page" leaves open where a user starts an order, when only the old home
+     page has that button;
+   - something new has no rule for which items it shows, how many, or what
+     happens when a user selects it.
+
+Two gaps from the first pass are **held**: they raise no new question, and
+the draft goes on to approval with them. Step 7 then posts no marker.
+
+- A gap whose question already goes to someone outside the session.
+- A `Dependencies ready` gap. For a dependency in the same group, read its
+  draft in place of its body.
+
+Every other gap from the first pass is a question. Keep one from the second
+pass only when all of these hold:
+
+- an answer given in this refinement opened it. Name that answer with the
+  question. What the old body already left unsaid, and the checks passed,
+  needs no note: the design gate raises it from the ticket, with a proposal;
+- two people could build the draft in different ways, and a user would
+  notice;
+- today's behaviour does not settle it. A part of the product the draft does
+  not mention stays as it is today. Two parts that behave differently today
+  settle nothing when the draft joins them.
+
+Spacing, wording and style stay with the dev.
+
+Each kept question is a product question. Ask them in another round of step
+4. The body names each one left to the design gate: "Decide at the design
+gate: whether the search filters the map". Then check the new draft.
+
+Done when a pass over the draft finds no new question and no gap that is not
+held.
+
+### Get the approval
+
+Show the scope owner the whole draft, the decisions the marker will record,
+and the drafted questions for others, and wait for their approval. Point out
+each line of the draft that no answer gave. A group's drafts go in one
+message, or on several cards when they do not fit, and each draft takes its
+own approval. A change they ask for goes into that draft, which is checked
+again and goes back to them whole. When no decision changes the body, say
 that the body stays as written, link it, show the decisions the marker will
 record, and ask for approval of those. Step 6 then edits no body.
 
-Done when the scope owner has approved the draft.
+Done when the scope owner has approved the draft. In a group, each approved
+draft goes on to step 6.
 
 ## 6. Write by state
 
