@@ -4,7 +4,10 @@ Read when the report holds SDLC findings, before asking the SDLC question.
 
 ## The destination
 
-The optional `SDLC feedback` row in the repo's "Dev flow bindings" names it.
+The optional `SDLC feedback` row of the bindings
+`uv run --project "$T" sdlc-tools bindings` prints names it.
+Exit 2 means a bindings row holds a value outside its list: **stop** and
+show its `error:` and `hint:` lines, so the human fixes the row.
 SDLC findings go to GitHub, whatever the `Issue tracker` binding reads: the
 duplicate search, the labels and the filing all follow `issue-authoring`'s
 GitHub path against the destination.

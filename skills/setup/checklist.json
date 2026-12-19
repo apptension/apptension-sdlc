@@ -174,22 +174,6 @@
       "intent": "Adding or updating a dependency never resolves a package version published less than 7 days ago, so no younger version reaches the lockfile, and the repo pins a package-manager version new enough to enforce that. A malicious release pushed through a hijacked maintainer account is then usually caught and pulled before it can enter the repo, without pinning versions or giving up updates."
     },
     {
-      "id": "task-orchestrator",
-      "label": "Task orchestrator recorded in the repo bindings",
-      "area": "dev-flow",
-      "source": "cezar-setup",
-      "detect": {
-        "kind": "matches",
-        "matches": "\\|\\s*Task orchestrator\\s*\\|",
-        "in": [
-          "CLAUDE.md",
-          "AGENTS.md"
-        ]
-      },
-      "optional": true,
-      "intent": "A developer can hand an issue off to an agent that takes it to a draft pull request without holding a session open, instead of every issue needing someone present for the whole of its run."
-    },
-    {
       "id": "verification-maintenance-workflow",
       "label": "Scheduled verification skill maintenance",
       "area": "ci",

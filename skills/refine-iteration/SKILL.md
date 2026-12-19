@@ -27,9 +27,9 @@ it or `refine-scope` is missing from the session, stop and say
 
 ## The tool
 
-A ticket reference resolves through `sdlc-tools`, which ships in
-`tools/sdlc-tools/` beside this `SKILL.md`. When that directory is absent,
-**stop** and say `apptension-sdlc` has to be reinstalled, because the
+A ticket reference resolves, and the bindings read, through `sdlc-tools`,
+which ships in `tools/sdlc-tools/` beside this `SKILL.md`. When that
+directory is absent, **stop** and say `apptension-sdlc` has to be reinstalled, because the
 install is broken.
 
 ```text
@@ -47,10 +47,10 @@ Settle the tracker first:
   on. Pass each tracker skill the references that resolved to it, as the
   `ref` the command printed. A stop it raises goes to the human before
   anything is listed.
-- **Any other source**: the `Issue tracker` row of the Dev flow bindings in
-  `CLAUDE.md` or `AGENTS.md`. An absent row reads as GitHub. With no
+- **Any other source**: the `Issue tracker` row of the bindings
+  `uv run --project "$T" sdlc-tools bindings` prints. An absent row reads as GitHub. With no
   bindings section, or a row reading `unknown`, stop and suggest the `setup`
-  skill.
+  skill. Exit 2 means a bindings row holds a value outside its list: **stop** and show its `error:` and `hint:` lines, so the human fixes the row.
 
 Invoke the tracker skill's `List the iteration` with the source the human
 named: an iteration or sprint, a label, a milestone or fix version, or a

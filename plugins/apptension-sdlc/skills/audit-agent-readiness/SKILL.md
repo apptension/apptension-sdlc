@@ -45,10 +45,22 @@ The steps are the same either way.
 
 ## 1. Read the repo's shape
 
-Read the repo's "Dev flow bindings" section in `CLAUDE.md` or `AGENTS.md`
-when it has one: `Stack`, `Verification`, `Default branch`, `Code host`,
-`CI provider` and `Issue tracker`. A repo without the section, or a row
-reading `unknown`, gets the value from the repo itself: its manifests,
+Read the repo's bindings through `sdlc-tools`, which ships in
+`tools/sdlc-tools/` beside this `SKILL.md`. When that directory is absent,
+**stop** and say `apptension-sdlc` has to be reinstalled, because the
+install is broken.
+
+```text
+T=<the directory holding this SKILL.md>/tools/sdlc-tools
+uv run --project "$T" sdlc-tools bindings
+```
+
+Exit 2 means a bindings row holds a value outside its list: **stop** and
+show its `error:` and `hint:` lines, so the human fixes the row.
+
+Its `rows` give `Stack`, `Verification`, `Default branch`, `Code host`,
+`CI provider` and `Issue tracker`. A repo without the section (`found:
+false`), or a row reading `unknown`, gets the value from the repo itself: its manifests,
 lockfiles, CI configuration, `README` and contributing docs. A value
 neither source gives stays unknown, and every probe that needs it reports
 `not run`.

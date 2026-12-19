@@ -2,7 +2,13 @@
 
 Read at step 9 on the design and direct tracks, after step 7 meets its
 verification bar and step 8's additions (if any) are committed, and before
-pushing. The micro track skips this sub-step.
+pushing. The micro track skips this sub-step. When the overlay declares
+`evidence`, the review runs on exactly the tracks `evidence.review.tracks`
+lists (`direct` and `design` by default) and skips the others. When the
+overlay's `evidence` declares a gate key, the review starts when
+[the gated order](evidence.md#the-gated-order) says, and with
+`review.blocks: merge` it holds no push: see
+[When review blocks merge](#when-review-blocks-merge).
 
 This run decides when the review happens, what the reviewer gets, and what
 happens to its findings. The **review skill** decides how the review is
@@ -20,7 +26,8 @@ push.
 
 Step 7 committed the implementation and merged
 `origin/<integration branch>`, and step 9 committed anything step 8 added,
-so `HEAD` holds the complete tree the pull request will carry. Run
+so `HEAD` holds the complete tree the pull request will carry. Keep
+`HEAD`'s SHA as the reviewed commit. Run
 `overlay match --diff origin/<integration branch>` per
 [overlay.md](overlay.md), then gather:
 
@@ -112,3 +119,24 @@ committed and re-verified under step 7's bar, every doc contradiction is cleared
 every dropped Blocking finding is recorded with its reason for step 10's
 Agent context comment, and every Non-blocking finding is recorded for
 step 10's `Left undone`.
+
+## When review blocks merge
+
+With `evidence.review.blocks: merge`, the review result may land after
+the pull request opens, or after HEAD has moved past the reviewed commit.
+Act on it by step 3, then:
+
+1. Re-run the verification on the new HEAD per
+   [Keep the checkout still](evidence.md#keep-the-checkout-still).
+2. Record the review receipt per [evidence.md](evidence.md) with
+   `--reviewed-head <reviewed sha>`. Pass `--fixed-through HEAD` only
+   when every commit after the reviewed commit fixes this review's
+   blockers; otherwise pass the reviewed commit, and the review runs again
+   on HEAD. A result is always recorded with the commit it reviewed, and
+   never clears another.
+3. Replace the review's pending line with the receipt's `summaryLine`,
+   per [Pending lines](evidence.md#pending-lines).
+4. Push.
+
+Done when the receipt is recorded, the pending line replaced and the
+branch pushed.

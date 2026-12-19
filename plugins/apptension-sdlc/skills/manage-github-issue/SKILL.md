@@ -5,8 +5,8 @@ description: GitHub issue handling, called by plan-issue, implement-issue, dev-f
 
 # Manage a GitHub issue
 
-The caller has resolved the ticket to a GitHub issue and read the Dev flow
-bindings. That includes a GitHub issue URL read under a Jira tracker: it
+The caller has resolved the ticket to a GitHub issue and read the bindings
+with `sdlc-tools bindings`. That includes a GitHub issue URL read under a Jira tracker: it
 stays on this skill for every operation. `Search open issues`, `Search open
 pull requests` and `Ensure a label` take a repository instead of a ticket,
 and `List the iteration` takes an iteration, a label, a milestone or a

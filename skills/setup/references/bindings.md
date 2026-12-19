@@ -32,7 +32,6 @@ row's value when the thing it names changes, rather than its label.
 | Commit convention | <convention> |
 | Specs and plans | `<specs path>`, `<plans path>` |
 | Board | **<project title>** / <view name>, <owner kind> `<owner>`, project #<number>, view #<view number> |
-| Task orchestrator | <orchestrator>: `<dispatch command>`, config in `<config path>` |
 | E2E | `<spec dir>` \| not adopted \| unknown |
 | Product vision | `<path>`, … \| unknown |
 | Code conventions | `<path>`, … \| unknown |
@@ -40,7 +39,7 @@ row's value when the thing it names changes, rather than its label.
 
 ## Reserved labels
 
-The heading and all seventeen row labels are reserved. Consumers match a
+The heading and all sixteen row labels are reserved. Consumers match a
 label verbatim: one looking for `Default branch` and finding `Main branch`
 reads the row as absent. Rows such as `Code host`, `Issue tracker`, `CI
 provider` and `Stack` carry step 1's detection into the written record, so
@@ -73,6 +72,10 @@ it. See [`Scope owner`](#scope-owner).
 
 `Auto-merge` is an optional label, written from the gate's answer when no
 row exists. See [`Auto-merge`](#auto-merge).
+
+`PR state on open`, `In review move`, `Orchestrator branch` and `Base sync`
+are optional labels that a human adds by hand. See
+[Pull request lifecycle rows](#pull-request-lifecycle-rows).
 
 Deviations get their own rows (`Issue tracker | Jira, project key ABC,
 site abc.atlassian.net`), so the next reader sees the deviation instead of
@@ -290,6 +293,30 @@ allows auto-merge and squash merging, and the base branch requires the
 `Automated Code Review` status check. When the row reads `on`, the gate
 prints each of those that does not hold, with its fix. See
 [detect.md](detect.md#auto-merge-readiness).
+
+## Pull request lifecycle rows
+
+Four optional rows set how a pull request moves through its life. Setup
+never writes them: a human adds each one by hand, and a re-run keeps it as
+it is. `sdlc-tools bindings` reads them into its `policy` object. A value
+matches ignoring letter case and one pair of surrounding backticks, and an
+absent, blank or `unknown` row takes its default:
+
+    | PR state on open | ready |
+
+| Row | Values | Default | Effect |
+|---|---|---|---|
+| `PR state on open` | `draft`, `ready` | `draft` | `ready`: `implement-issue` opens the pull request without `--draft` |
+| `In review move` | `agent`, `workflow` | `agent` | `workflow`: `implement-issue` moves nothing to In review, under GitHub and Jira, because the repo's own workflow makes that move |
+| `Orchestrator branch` | `new`, `keep` | `new` | `keep`: in a worktree an orchestrator created, `implement-issue` works on the branch already checked out and cuts none, unless that branch is detached or is the integration branch |
+| `Base sync` | `first push`, `every push` | `first push` | `first push`: the merges `implement-issue` makes before the pull request opens bring the integration branch in, and after it opens `pr-checks` merges the integration branch in again only for a conflict, a red check the base already fixed, or, with `Auto-merge` `on`, a target-branch `.ai/sdlc/` change. `every push`: `pr-checks` merges it in before every push |
+
+A value outside a row's list makes `sdlc-tools bindings` exit 2 with an
+`error:` line naming the row. Every skill that reads the Dev flow bindings
+stops on it until a human fixes the row. Setup reports the row and asks the
+human to fix it by hand before it goes on. `pr-checks`' auto-merge reads
+treat it as any failed read and leave auto-merge unarmed. `sdlc-tools
+inspect` reports such a row as an error.
 
 ## `Board` names a view
 

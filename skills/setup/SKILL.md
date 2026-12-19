@@ -382,10 +382,6 @@ reports it.
 An `unknown` that never surfaces looks like a pass, and an unreported
 `optional:` gap or `solo` hold-back is one the repo never hears about.
 
-Before printing, run the orchestrator the gate released, when the `Task
-orchestrator` row names one: read
-[references/orchestrator.md](references/orchestrator.md).
-
 Print the summary per [references/summary.md](references/summary.md). Then
 [land the run](#land-the-run).
 
@@ -414,7 +410,6 @@ The list holds every path this run wrote, added as each write happens:
 | Approval items 5 and 6 | Each path `code-review-setup`, `install-task-template`, release-age Configure, `draft-vision-and-conventions` and `setup-verification-maintenance` report writing |
 | Approval item 7 | Each path `e2e-setup` and `discover` report writing |
 | Approval item 8 | `.ai/sdlc/overlay.yaml` and `.claude/settings.json` |
-| The orchestrator | Each file `cezar-setup` reports writing |
 
 An installer's report is the source for its paths. A writer that left a
 file unchanged, such as an installer that found its files current, adds
@@ -428,7 +423,7 @@ repo is machine-local.
 
 Split the list with `git check-ignore -q <path>`. An ignored path is
 machine-local: the summary marks it as staying on this machine and the
-offer leaves it out. `.ai/cezar/config.json` is the usual one.
+offer leaves it out.
 
 #### When to offer
 
@@ -456,7 +451,7 @@ Land what this run wrote on a branch with a draft pull request?
   then    push to origin and open a draft pull request that links #42
 
 Only these files go into the commit. Anything else in your working tree
-stays as it is. .ai/cezar/config.json stays on this machine: git ignores it.
+stays as it is.
 
 (yes / no, default no)
 ```
@@ -505,8 +500,7 @@ rows, so whatever the SDLC added since the last run surfaces as a gap:
 | The SDLC reserved a new bindings row | Adds the row, from the audit or `unknown`, and keeps every existing value (step 4) |
 | The SDLC added a checklist entry the repo lacks | Files one issue for it, or offers its installer (step 5) |
 | An earlier run filed the gap | Skips it: dedup keys on the `repo-setup` marker (step 5) |
-| The orchestrator configuration drifted from the bindings | Reconfigures it and reports which values moved ([orchestrator.md](references/orchestrator.md)) |
-| One of the gate's five rows is still `unknown` | Asks it again at the gate |
+| One of the gate's four rows is still `unknown` | Asks it again at the gate |
 | No suite bound in `### E2E bindings` | Asks the E2E question again, defaulting to no after a `not adopted` |
 | The guardrail hooks are not both on | Asks the hooks question again ([hooks.md](references/hooks.md)) |
 

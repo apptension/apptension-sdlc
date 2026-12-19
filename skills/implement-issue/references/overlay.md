@@ -25,7 +25,7 @@ uv run --project "$T" sdlc-tools overlay match --diff origin/<integration branch
 | `briefs` | Read each `brief` file before editing the paths in its `matched`. It binds the change like the conventions do |
 | `why` | Read each note's `file`. See [Why notes](#why-notes) |
 | `protected` | See [Protected paths](#protected-paths) |
-| `generated` | A matched path is a **generated file**. Edit its source and run the entry's `regenerate` command, which rewrites the file. With no `regenerate`, run the repo's generator as its bindings file describes |
+| `generated` | A matched path is a **generated file**. Edit its source and run the entry's `regenerate` command, which rewrites the file. With no `regenerate`, run the repo's generator as its instructions file (`CLAUDE.md` or `AGENTS.md`) describes |
 | `prSections` | Keep the list for step 10's Overlay sections field |
 
 ## Why notes

@@ -74,11 +74,11 @@ is the exception, not the outcome to write into the criteria up front.
 ## Criteria name the ticket's own outcome
 
 Each acceptance criterion names an outcome this ticket exists to deliver.
-A **companion edit** is an edit the target repo's bindings file
+A **companion edit** is an edit the target repo's instructions file
 (`CLAUDE.md` or `AGENTS.md`) requires alongside every change of that kind,
 such as a changeset, a version bump or the files a generator rewrites.
 Only that file's rule makes an edit a companion. Leave companion edits out
-of the criteria: whoever builds the ticket reads the bindings file and
+of the criteria: whoever builds the ticket reads the instructions file and
 makes them under whatever rule it states then. A criterion that restates
 one goes stale when the repo changes that rule, and the design gate then
 has to rewrite the ticket.
@@ -87,7 +87,7 @@ Before:
 
 > - [ ] A changeset names the changed package
 
-After: drop the line. The bindings file's changeset rule covers it.
+After: drop the line. The instructions file's changeset rule covers it.
 
 ## Write it for a human
 

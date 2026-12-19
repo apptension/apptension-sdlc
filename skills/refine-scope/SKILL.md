@@ -27,8 +27,8 @@ lives in. If the tracker skill is missing from the session, stop and say
 ## The tool
 
 The mechanical reads run `sdlc-tools`, which ships in `tools/sdlc-tools/`
-beside this `SKILL.md`: resolving the tracker, the body hash, and the
-newest `**Scope refined**` comment. When that directory is absent, **stop**
+beside this `SKILL.md`: resolving the tracker, the bindings, the body
+hash, and the newest `**Scope refined**` comment. When that directory is absent, **stop**
 and say `apptension-sdlc` has to be reinstalled, because the install is broken.
 
 ```text
@@ -38,7 +38,9 @@ uv run --project "$T" sdlc-tools <command>
 
 `--help` on any command gives its output fields. Exit 1 means `git` or
 `gh` failed and exit 2 is a wrong call: either one stops the operation, with
-the `error:` and `hint:` lines reported.
+the `error:` and `hint:` lines reported. From `sdlc-tools bindings`, exit 2
+also means a bindings row holds a value outside its list, which the human
+fixes.
 
 ## Operations
 

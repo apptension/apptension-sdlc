@@ -51,11 +51,11 @@ it. Both also end a comment of the owner's own that took the ticket out.
 
 ## The recorded owner
 
-The optional `Scope owner` row in the repo's Dev flow bindings, in
-`CLAUDE.md` or `AGENTS.md`, records who decides what tickets deliver. The
-**recorded owner** is the row's first backticked span: a GitHub login such
-as `@octocat`, or the owner's name as Jira shows it. Text after the span
-describes the person. A row that is absent, blank, `unknown` or holds no
+The optional `Scope owner` row of the bindings
+`uv run --project "$T" sdlc-tools bindings` prints records who decides
+what tickets deliver. The **recorded owner** is the row's first
+backticked span: a GitHub login such as `@octocat`, or the owner's name as
+Jira shows it. Text after the span describes the person. A row that is absent, blank, `unknown` or holds no
 backticked span records no owner.
 
 ## The owner line

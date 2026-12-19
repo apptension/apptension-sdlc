@@ -25,9 +25,10 @@ comments newer than the marker.
 
 ## 3. Decide the verdict
 
-Read the optional `Scope refinement` row in the repo's Dev flow bindings
-in `CLAUDE.md` or `AGENTS.md`. `required` requires a marker for Open and
-Planned tickets; an absent row means a marker is optional. Take the first
+Read the optional `Scope refinement` row of the bindings
+`uv run --project "$T" sdlc-tools bindings` prints. `required` requires a
+marker for Open and Planned tickets; an absent row means a marker is
+optional. Take the first
 row that holds.
 
 | Ticket | Verdict |

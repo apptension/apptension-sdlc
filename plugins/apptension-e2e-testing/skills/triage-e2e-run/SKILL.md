@@ -12,6 +12,25 @@ diff under test is its own session's unpushed work.
 `scripts/` below is `../generate/scripts/`, the `generate` skill's own
 directory.
 
+## The tool
+
+The E2E bindings come from `sdlc-tools`, which ships in `tools/sdlc-tools/`
+beside this `SKILL.md`. When that directory is absent, **stop** and say
+`apptension-e2e-testing` has to be reinstalled, because the install is
+broken. It runs under `uv` 0.9.17 or later with Python 3.12 or later; when
+`uv run` cannot start for want of either, **stop** and name the missing one.
+
+```bash
+T=<the directory holding this SKILL.md>/tools/sdlc-tools
+uv run --project "$T" sdlc-tools bindings --section "E2E bindings" <target path>
+```
+
+**The E2E bindings** are the `rows` it prints, keyed by label. A label
+missing from `rows`, `found: false` included, is an absent row. A value
+prints as written, so strip its backticks: `` `services/e2e` `` is passed
+as `services/e2e`. The tool is the one reader of bindings, wherever a repo
+stores them.
+
 ## Inputs
 
 | Input | From |
@@ -20,7 +39,7 @@ directory.
 | `<target path>` | The path `generate` ran against |
 | The diff is the caller's own unpushed work | The caller states it. Without it, report the cases and stop: a bug might not be ours to fix |
 | `<integration branch>` | The branch the caller's work started from |
-| `<suite>` | The bindings file's `### E2E bindings` `Location` row, else `e2e/web` |
+| `<suite>` | The `Location` row of [the E2E bindings](#the-tool), else `e2e/web` |
 | Bug issue | The `bug` that `generate`'s `Gather context` returns, or a plan case whose `_Traces to:_` starts with `Bug report`, in `.e2e-testing/test-plan-<N>.md` |
 
 ## 1. Sort the report

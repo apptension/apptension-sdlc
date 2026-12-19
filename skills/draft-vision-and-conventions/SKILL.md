@@ -56,8 +56,21 @@ Under setup, skip this check: setup's candidate pass has already decided
 the file is missing, and a candidate the human rejected stays rejected.
 
 Check `PRODUCT.md` and `DESIGN.md` first, by the table below: each
-covers only part of what the draft holds. On a run by name, any other
-file the binding row names, one at a path the matching `requires:` entry
+covers only part of what the draft holds. On a run by name, read the
+`Product vision` and `Code conventions` rows through `sdlc-tools`, which
+ships in `tools/sdlc-tools/` beside this `SKILL.md`. When that directory
+is absent, **stop** and say `apptension-sdlc` has to be reinstalled,
+because the install is broken.
+
+```text
+T=<the directory holding this SKILL.md>/tools/sdlc-tools
+uv run --project "$T" sdlc-tools bindings
+```
+
+Exit 2 means a bindings row holds a value outside its list: **stop** and
+show its `error:` and `hint:` lines, so the human fixes the row.
+
+Any other file the binding row names, one at a path the matching `requires:` entry
 above probes, or a heading in `AGENTS.md` or
 `CLAUDE.md` that reads as the product's purpose or as coding
 conventions, makes that draft a no-op. Ask the human to confirm a

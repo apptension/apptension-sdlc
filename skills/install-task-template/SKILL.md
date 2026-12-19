@@ -95,13 +95,30 @@ fields. The `area-labels` requirement is what files the missing taxonomy.
 Adding the dropdown afterwards is a hand edit, because a later run of this
 skill stops at the file it already wrote and never touches its contents.
 
+## The tool
+
+The bindings read runs `sdlc-tools`, which ships in `tools/sdlc-tools/`
+beside this `SKILL.md`. When that directory is absent, **stop** and say
+`apptension-sdlc` has to be reinstalled, because the install is broken.
+
+```text
+T=<the directory holding this SKILL.md>/tools/sdlc-tools
+```
+
 ## The install procedure
 
 1. **Confirm the tracker is GitHub Issues.** Read the `Issue tracker` row
-   from the repo's bindings table, in `CLAUDE.md` or in `AGENTS.md` where
-   that is the repo's agent-instruction file. A row naming any other
-   tracker stops the run, and the report says the artifact does not apply
-   there. No row at all means the value is not recorded rather than
+   of the bindings [the tool](#the-tool) prints:
+
+   ```text
+   uv run --project "$T" sdlc-tools bindings
+   ```
+
+   Exit 2 means a bindings row holds a value outside its list: **stop**
+   and show its `error:` and `hint:` lines, so the human fixes the row.
+
+   A row naming any other tracker stops the run, and the report says the
+   artifact does not apply there. No row at all means the value is not recorded rather than
    GitHub, so ask one question instead of guessing, because a GitHub
    remote is no evidence either way. A Jira-tracked repo is usually
    hosted on GitHub too. `gh repo view --json hasIssuesEnabled` is worth

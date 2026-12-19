@@ -133,6 +133,15 @@ ticket.
   `gh`, which is GitHub-only, rather than reviewing 30 candidates and then
   writing nothing.
 
+## Requirements
+
+`e2e-setup`, `generate`, `discover` and `triage-e2e-run` read the repo's
+`### E2E bindings` with a bundled copy of `sdlc-tools`, so they need
+[uv](https://docs.astral.sh/uv/getting-started/installation/) 0.9.17 or
+later and Python 3.12 or later (`uv python install 3.12` installs one), as
+well as Node for their scripts. Without either, the skill stops and names
+what is missing.
+
 ## After updating the plugin mid-session
 
 Reload before you run a skill. Claude Code resolves a plugin's version

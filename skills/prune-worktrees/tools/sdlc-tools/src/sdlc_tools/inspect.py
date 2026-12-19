@@ -8,7 +8,7 @@ import re
 from pathlib import Path
 
 from . import overlay
-from .bindings import read_bindings, repo_root
+from .bindings import POLICY_ROWS, PolicyValueError, parse_policy, read_bindings, repo_root
 from .cliargs import parse
 from .install_record import INSTALLED_PATH, read_installed
 from .paths import inside_repo
@@ -33,7 +33,6 @@ WARNING_ROWS = (
     "Commit convention",
     "Specs and plans",
     "Board",
-    "Task orchestrator",
     "E2E",
     "Product vision",
     "Code conventions",
@@ -119,6 +118,11 @@ def _bindings(repo: Path, loaded: overlay.Loaded) -> list[dict[str, object]]:
         bindings.auto_merge()
     except ValueError as exc:
         findings.append(_finding("error", "bindings", bindings.file, None, str(exc)))
+    for row in POLICY_ROWS:
+        try:
+            parse_policy(row, bindings.value(row.label))
+        except PolicyValueError as exc:
+            findings.append(_finding("error", "bindings", bindings.file, None, str(exc)))
     return findings
 
 
@@ -210,7 +214,11 @@ Check a repo's SDLC setup and list every finding:
             warning when `.ai/sdlc/overlay.yaml` does not declare
             `review.reviewers`. An
             `Auto-merge` row with a value other than `off`, `on` or blank is
-            an error; absent is fine.
+            an error; absent is fine. So is a `PR state on open` row other
+            than `draft` or `ready`, an `In review move` row other than
+            `agent` or `workflow`, an `Orchestrator branch` row other than
+            `new` or `keep`, and a `Base sync` row other than `first push`
+            or `every push`; absent, blank or `unknown` is fine.
   overlay   .ai/sdlc/overlay.yaml against its schema and the YAML subset.
             Unknown keys are warnings unless they are near-misses of an
             allowed key, which stay errors.

@@ -66,13 +66,26 @@ Then read the bindings:
 uv run --project "$T" sdlc-tools bindings
 ```
 
+Here exit 2 means a bindings row holds a value outside its list, not a
+defect in this skill: **stop** and show its `error:` and `hint:` lines, so
+the human can fix the row.
+
 Every concrete value (default branch, branching model, stack, verification
 commands, commit convention, project board, `Issue tracker`, `Tracker
-statuses`) comes from the repo's "Dev flow bindings" section in
-`CLAUDE.md` or `AGENTS.md`. Its output gives each row's state: `found:
-false` is an absent section, a label in `unknown` is a row reading `unknown`,
-and a label missing from `rows` is an absent row. These rules bind every
-later step of the run, here and in the caller:
+statuses`) comes from the bindings this command prints. Its `policy`
+object holds the pull request lifecycle rows, each already resolved to a
+value or its default. The bindings are
+what `sdlc-tools bindings` prints, for this run and every caller: another
+section, such as `### E2E bindings`, is read with `--section "<heading>"`,
+and the bindings on another branch with `--ref <git-ref>`. No step reads a
+bindings section from `CLAUDE.md` or `AGENTS.md` itself for this
+repository, because where bindings are stored is the tool's business. A
+caller that needs another repository's bindings, as `issue-authoring` does
+for the repository it files into, follows its own steps for them. The
+tool's output gives each row's state: `found: false` is an absent section,
+a label in `unknown` is a row reading `unknown`, and a label missing from
+`rows` is an absent row. These
+rules bind every later step of the run, here and in the caller:
 
 | Bindings state | What to do |
 |---|---|

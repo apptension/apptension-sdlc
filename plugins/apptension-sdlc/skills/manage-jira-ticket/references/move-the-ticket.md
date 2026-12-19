@@ -29,8 +29,8 @@ statuses` decides the move.
 6. Check the returned `status` against the recorded one, per
    [resolving a Jira transition](site-and-transitions.md#resolving-a-jira-transition).
    Matching, a no-op included: continue. Anything else stops.
-7. `In progress` only: resolve the recorded `In review` against the
-   transitions the response lists, per
+7. `In progress` only, with `policy.inReviewMove` reading `agent`: resolve
+   the recorded `In review` against the transitions the response lists, per
    [validating In review early](site-and-transitions.md#validating-in-review-early).
    Clean: say nothing.
 8. `In progress` only: put the ticket in the active sprint, so sprint

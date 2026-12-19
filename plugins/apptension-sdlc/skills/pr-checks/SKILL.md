@@ -1,6 +1,6 @@
 ---
 name: pr-checks
-description: Use right after opening a draft PR in this repo (the tail of the draft-PR step in dev-flow or implement-issue) to start watching CI and review feedback and auto-fix what it can. Trigger on intent like "draft PR is open, keep watching", "monitor this PR", or "watch CI and review comments".
+description: Use right after opening a pull request in this repo (the tail of the open-the-PR step in dev-flow or implement-issue) to start watching CI and review feedback and auto-fix what it can. Trigger on intent like "draft PR is open, keep watching", "monitor this PR", or "watch CI and review comments".
 requires:
   - id: verification-workflow
     label: Verification suite running on every pull request
@@ -23,16 +23,21 @@ requires:
 
 # Automated PR checks: review and autofix
 
-What happens after `dev-flow` opens a draft PR: automated checks,
+What happens after `dev-flow` opens a pull request: automated checks,
 automated review, two flavours of autofix, and, when the repo's
 `Auto-merge` binding is `on`, arming GitHub's auto-merge for pull
 requests that qualify. With `Auto-merge` `off` or absent, a human
 merges. This process is repo-agnostic; every concrete value it needs
-comes from the repo's `CLAUDE.md` or `AGENTS.md`, under "Dev flow
-bindings" (or a dedicated "PR checks bindings" section if the repo keeps
-them separate).
+comes from the repo's bindings, as `sdlc-tools bindings` prints them (see
+**The tool** below). A repo that keeps a dedicated section has its rows
+read with `sdlc-tools bindings --section "PR checks bindings"`. The
+`policy` object, `policy.baseSync` included, always comes from the default
+`sdlc-tools bindings` read of the Dev flow bindings, since `--section`
+prints it as `null`. Exit 2 means a bindings row holds a value outside its
+list: **stop** and show its `error:` and `hint:` lines, so the human fixes
+the row.
 
-If that section is absent, say so and suggest the `setup` skill
+If the bindings section is absent, say so and suggest the `setup` skill
 rather than guessing the values — a guessed default branch or
 verification command is worse than a stopped flow.
 
@@ -150,12 +155,13 @@ mechanism is the monitor/fix loop below.
 
 ## Autonomous monitor/fix loop (session side)
 
-**Trigger.** Immediately once the caller opens the draft PR, in the
+**Trigger.** Immediately once the caller opens the pull request, in the
 same session, right after it attempts the board-card or Jira-ticket move to
 In review, whether or not that move actually happens. A missing board, an
-`unknown` board row, and a Jira `Tracker statuses` row recording `In review`
-as `none` are all no-op outcomes of that attempt, not reasons to wait for
-one — the loop starts regardless. Not a separately-requested action.
+`unknown` board row, a Jira `Tracker statuses` row recording `In review`
+as `none`, and an `In review move` binding reading `workflow`, which hands
+the move to the repo's workflow, are all no-op outcomes of that attempt,
+not reasons to wait for one — the loop starts regardless. Not a separately-requested action.
 
 **Prerequisites.** The repository bindings above are the precondition, and
 their absence stops the loop. The CI-failure and review-feedback branches
@@ -192,9 +198,10 @@ thread in full, with no cap: run it only when the whole history is needed.
 **State**, kept in-session only, never persisted to disk: last-seen
 mergeability; last-seen CI conclusion per check name; the inline review
 threads this session has already answered; each section the human ruled
-on, with the answer; and, when the `Auto-merge` binding is `on`, any
-disclosure for the `## Auto-merge` body section (raised timeouts, added
-retries or skips, re-run CI jobs).
+on, with the answer; each [evidence step](#the-evidence-merge-gate) this
+session started and the head it runs on; and, when the `Auto-merge`
+binding is `on`, any disclosure for the `## Auto-merge` body section
+(raised timeouts, added retries or skips, re-run CI jobs).
 
 **Mechanism.** A harness that watches pull requests itself, such as
 Auto-fix in the Claude Code desktop app, drives the loop with its events,
@@ -288,9 +295,8 @@ request's own red checks, which the red branches below handle.
   A failure sits in a file when its failing test, or the file its error
   points at, is that file. Any commit printed means the base changed one
   of those files after the branch forked: merge the integration branch in,
-  verify and push, as
-  [Every push goes out on a current base](#every-push-goes-out-on-a-current-base)
-  says, then read the new run before debugging. No commits → the branches
+  verify and push, as [Base sync](#base-sync) says, then read the new run
+  before debugging. No commits → the branches
   below.
 - A red `Automated Code Review` whose error names merge conflicts → read
   mergeability again and take the mergeability watch's branch.
@@ -316,10 +322,11 @@ request's own red checks, which the red branches below handle.
 - Any other failure → find the root cause before writing a fix: read the
   failure, form one hypothesis, test it, and change code only once the
   cause is known (following a systematic-debugging skill in the session
-  when present). Then merge the integration branch in, produce the fix,
-  verify locally, commit (Conventional Commits), push,
-  [refresh the body](#refresh-the-body-after-a-push), resume watching,
-  per [Every push goes out on a current base](#every-push-goes-out-on-a-current-base).
+  when present). Then merge the integration branch in when
+  [Base sync](#base-sync) reads `every push`, produce the fix, verify
+  locally, commit by the `Commit convention` row in
+  [Bindings this process needs per repo](#bindings-this-process-needs-per-repo), push,
+  [refresh the body](#refresh-the-body-after-a-push), resume watching.
 - A red docs check → the same footing as a red test. A docs check judges
   whether the pull request's docs kept up with its change:
   `check-docs-drift`, a repo-local skill that extends it, or a docs check
@@ -379,10 +386,9 @@ read with `pr thread` before it is triaged.
   before working any of them. A finding on a hot section goes to the human
   first, per
   [A section that keeps drawing findings](#a-section-that-keeps-drawing-findings).
-  Then handle the round as a unit: when the round has a change to push,
-  merge the integration branch in first, per
-  [Every push goes out on a current base](#every-push-goes-out-on-a-current-base),
-  then apply every agreed change to its whole class, per
+  Then handle the round as a unit: when the round has a change to push
+  and [Base sync](#base-sync) reads `every push`, merge the integration
+  branch in first, then apply every agreed change to its whole class, per
   [Fix a finding's class](#fix-a-findings-class), test-first (following a
   TDD skill in the session when present), verify once, split the result
   into commits at the granularity below, push once,
@@ -495,8 +501,10 @@ monitor for this pull request, the loop runs on it:
    [Running out of work is a handoff](#running-out-of-work-is-a-handoff). A thread reply answers
    that thread without a push, and no event follows it, so the read from
    step 2 is stale once step 3 writes. Settled is the handoff, and under
-   `dev-flow` it runs `log-friction`. Unsettled, end the turn: the next
-   event resumes the loop.
+   `dev-flow` it runs `log-friction`, unless an
+   [evidence step](#the-evidence-merge-gate) is still running, whose
+   landing resumes the loop as an event does. Unsettled, end the turn: the
+   next event resumes the loop.
 
 Events alone drive the loop, except while a pull request is armed for
 auto-merge, when it polls on a timer per [Auto-merge](#auto-merge):
@@ -600,18 +608,23 @@ nothing more on its own and hands off once:
 
 > Push the next fix anyway? (yes / no)
 
-A yes allows that one push, made as
-[Every push goes out on a current base](#every-push-goes-out-on-a-current-base)
-says. The next fix asks again. A no, or no answer, stops the loop. Thread
-replies that carry no push, pushback and deferrals among them, still go
-out while the budget is spent.
+A yes allows that one push, made as [Base sync](#base-sync) says. The
+next fix asks again. A no, or no answer, stops the loop. Thread replies
+that carry no push, pushback and deferrals among them, still go out while
+the budget is spent.
 
-### Every push goes out on a current base
+### Base sync
 
-Every push the loop makes carries the integration branch as it stands:
-a review round's fixes, a red check's fix, a docs fix, a base fix the
-CI watch found. Before the first edit of the fix, while the tree is still
-clean, merge the integration branch in:
+The `policy.baseSync` value `sdlc-tools bindings` prints decides which
+pushes carry the integration branch as it stands:
+
+| `policy.baseSync` | The loop merges the integration branch in before |
+|---|---|
+| `first push`, the default | Only a push whose fix is the merge itself: the three merges **No merge-only push** names below. `implement-issue` merged the integration branch in before the pull request opened, and every other push builds on those merges |
+| `every push` | Every push the loop makes: a review round's fixes, a red check's fix, a docs fix, a base fix the CI watch found |
+
+When a push carries the merge, merge before the first edit of the fix,
+while the tree is still clean:
 
 ```bash
 git fetch origin
@@ -632,8 +645,10 @@ non-null (`gh pr merge <N> --disable-auto`), per
 [Auto-merge](#auto-merge). One push
 carries the merge and the fix.
 
-So CI runs on the tree that would merge, and a failure the base already
-fixed fails no check twice.
+Under `every push`, CI runs on the tree that would merge, and a failure
+the base already fixed fails no check twice. Under `first push`, a fix
+push carries only its own commits, and the CI watch still merges in a
+fix the base already made.
 
 **No merge-only push.** The merge goes out with a fix and never alone.
 A poll with nothing to push, such as a clean round, a round answered by
@@ -671,9 +686,9 @@ branch. Every other line of the body stays as written, byte for byte.
 
    | Part | Refresh when | Write |
    |---|---|---|
-   | `Verification` | The round re-ran the command a line names | That line's result, from the round's output. A line whose command the round did not re-run stays |
+   | `Verification` | The round re-ran the command a line names, or [the evidence merge gate](#the-evidence-merge-gate) started a step on the new head | That line's result, from the round's output, or the step's pending line. A line whose command the round did not re-run stays |
    | `Left undone` | The push closed what a line describes, or the round sent a finding to a follow-up issue | Remove each closed line. Add a `Filed:` line per follow-up issue: `#N` under GitHub, the full ticket URL under Jira |
-   | `System diff` | The Files block rebuilt from step 2's output differs from the one in the body | The rebuilt block: every path in `paths` under its feature or domain name, the `unmapped` paths under `Other`, then the `Contracts` and `Migrations` lines, each listing its `matched` paths or `none`, marked `default` or `overlay` from its `source`. A lockfile, and a directory the bindings file names as generated, is one line with its file count, and each entry of `errors` is one `path: message` line. The Map line is rebuilt from the same output, in both directions: a name new to `features` or `domains` joins it and gets a Parts line, a name the output no longer holds leaves it and loses its Parts line, and with neither list, the `areas` and their file counts are the current ones |
+   | `System diff` | The Files block rebuilt from step 2's output differs from the one in the body | The rebuilt block: every path in `paths` under its feature or domain name, the `unmapped` paths under `Other`, then the `Contracts` and `Migrations` lines, each listing its `matched` paths or `none`, marked `default` or `overlay` from its `source`. A lockfile, and a directory the repo's instructions file (`CLAUDE.md` or `AGENTS.md`) names as generated, is one line with its file count, and each entry of `errors` is one `path: message` line. The Map line is rebuilt from the same output, in both directions: a name new to `features` or `domains` joins it and gets a Parts line, a name the output no longer holds leaves it and loses its Parts line, and with neither list, the `areas` and their file counts are the current ones |
 
    A part the body does not have, such as under a repo's own template,
    stays absent: the refresh edits sections, never adds one.
@@ -689,6 +704,97 @@ branch. Every other line of the body stays as written, byte for byte.
 Done when the body's `Verification`, `Left undone` and `System diff` parts
 match the pushed head, or no row held.
 
+### The evidence merge gate
+
+Applies when `.ai/sdlc/overlay.yaml` declares `evidence:`, which
+`overlay match` reports as `evidence.declared: true`. Its `evidence` object
+lists the verification phases and the review config. Without it, skip this
+section.
+
+A **step** is a verification phase, or the pre-PR review, that `evidence:`
+declares. A step with `blocks: merge` may still be running when the pull
+request opens: `implement-issue` publishes once the `blocks: publish` steps
+pass, and the body's `Verification` section shows each unfinished step as a
+**pending line**, with `<sha12>` the first 12 characters of the commit it
+runs on:
+
+```text
+`<command> (<phase>)` → pending on <sha12>
+pre-PR review (<reviewer>) → pending on <sha12>
+```
+
+**The check.** Run it from the session checkout, clean and at
+`headRefOid`, after fetching `<baseRefName>`:
+
+```bash
+uv run --project "$T" sdlc-tools pr evidence \
+  --base "origin/<baseRefName>" --gate merge --track <track>
+```
+
+`<track>` is `design`, `direct` or `micro`, as the body's `Design decision`
+section names it. The check reads the receipts recorded in this checkout,
+so in another checkout it finds none and holds. Exit 0 **clears** the head;
+it passes `current`, `skipped`, `fixes-after-review` and a clean base-merge
+review warning. Exit 3 **holds** it, and each item at severity `error`,
+with its `reason`, is a **blocking item**: pending, missing, stale, failed
+or blocked, unknown, or a review with open blockers. Exit 1 or 2 holds it
+too, with the error as the blocking item. A result recorded for an older
+head never clears a newer one.
+
+**A step still running.** While a step this session started is running,
+the pull request is not handed off: keep watching, and act on each step as
+it lands:
+
+| Step lands | Do |
+|---|---|
+| Phase passed | Replace its pending line with the printed `summaryLine` |
+| Phase failed | Fix it as a red check: root cause, fix, commit, push, then **A new head** below |
+| Review returned | Triage its findings as a review round's, without threads. Fix the blocking ones test-first, commit, rerun the phases on the new head, record the review with `--reviewed-head <reviewed sha> --fixed-through HEAD --open-blockers 0`, replace its pending line, push. Pass `--fixed-through HEAD` only when every commit after the reviewed one fixes this review's blockers. When another commit landed in between, such as an autofix, record it with `--fixed-through <reviewed sha>` and run the review again on the head, as **A new head** says. With no blocking finding, record it with `--fixed-through <reviewed sha>` and replace the line |
+
+Record the review with `evidence record review` as
+`--reviewer <review skill> --track <track> --base "origin/<baseRefName>"`
+plus the flags above. A pending line on the head that no running step will
+replace, as in a resumed loop, means start that step now, as a new head
+does.
+
+**A new head.** After every push the loop makes, record fresh evidence on
+the pushed head before the check:
+
+1. Run every phase not yet recorded on this head, `blocks: publish` and
+   `blocks: merge` alike, in declared order, each once its `after` phase
+   passed:
+
+   ```bash
+   uv run --project "$T" sdlc-tools evidence record verification \
+     --base "origin/<baseRefName>" [--phase <name>] -- <command...>
+   ```
+
+   With the single `verification.command` form, record that command once,
+   without `--phase`.
+
+2. The review, on a track `evidence.review.tracks` holds:
+   - the push carried only fixes for the review's blocking findings: record
+     the review as **Review returned** says;
+   - the push was a merge of `<baseRefName>` with no conflict to resolve:
+     do nothing, since the check accepts it;
+   - any other commit since the reviewed one, such as an autofix or a
+     resolved conflict: invoke the review skill (the bindings'
+     `Code review skill` row, else `review-change`) on
+     `git diff origin/<baseRefName>...HEAD`, and act on it as **Review
+     returned** says, with the head as the reviewed sha.
+3. When refreshing the body, write a pending line for each step started
+   on the new head, and replace it with its `summaryLine` when it lands.
+
+A `stale` phase whose `stalenessKind` is `base_moved` means the base moved
+since the run: rerun that phase on the same head.
+
+**Keep the checkout still.** `evidence record verification` marks a run
+blocked when the head, the tree or the base moves during it, or the tree
+is dirty; untracked files count. While a phase records, make no edit,
+merge or checkout in it, and write body files outside it, such as under
+`mktemp -d`. The review only reads, so it runs alongside. The next fix
+waits for running phases to finish.
+
 ### The pull request is the state
 
 The in-session state above is a cache, not the record. **Everything the loop
@@ -701,7 +807,7 @@ without that cache re-derives rather than gives up:
 | Which threads are answered | `answered` on each thread in a fresh `pr status`. A thread in `threads.unanswered` is still open, and is the case to re-triage |
 | What has already been fixed | The commits on the branch since the PR opened, and their messages |
 | Which sections the human ruled on | Two reads `pr status` leaves out: `gh pr view <N> --json body` and `gh api --paginate repos/<owner>/<repo>/issues/<N>/comments`, which pages through every conversation comment. Defer: the body's `Left undone` lines that name a section. Harden: a comment from the authoring side whose label line, the first line after any leading `> [!NOTE]` attribution note, reads `<section>: keep hardening` |
-| Auto-merge state and stops | When the `Auto-merge` binding is `on` (or the pull request is already armed or labelled `auto-merge`): `gh pr view <N> --json autoMergeRequest,labels,body,reviews,reviewRequests,closingIssuesReferences`, `gh api --paginate repos/<owner>/<repo>/issues/<N>/comments`, `gh api --paginate repos/<owner>/<repo>/issues/<N>/events`, `uv run --project "$T" sdlc-tools pr auto-merge ready <owner>/<repo> <baseRefName>`, `uv run --project "$T" sdlc-tools bindings "$(git rev-parse --show-toplevel)"` on the clean checkout at `headRefOid`, and `git fetch origin "+refs/heads/<baseRefName>:refs/remotes/origin/<baseRefName>"` to check the target branch's `Auto-merge` and `Automated review blocks merge` bindings, `auto_merge.criteria_check` in `.ai/sdlc/overlay.yaml`, and `.ai/sdlc/` diff. Read whether auto-merge is armed, whether `headRefOid` still matches the head recorded in `## Auto-merge`, whether the target branch and PR head both set `Auto-merge` to `on` and `Automated review blocks merge` to `yes` with unchanged `.ai/sdlc/`, whether both agree on `auto_merge.criteria_check` (`required` by default, or `off`), whether the repository allows auto-merge and squash merging and `<baseRefName>` requires the `Automated Code Review` status check, whether a human reviewer or team is requested (`reviewRequests`), whether the `auto-merge` label is present or has an `unlabeled` event, whether a human commented or requested changes, which issues `closingIssuesReferences` names, whether a named reviewer reviewed the head or its named check concluded `SUCCESS` alongside `Automated Code Review` `SUCCESS`, and (when `criteria_check` is `required`) whether the head's `<!-- criteria-check -->` comment passed |
+| Auto-merge state and stops | When the `Auto-merge` binding is `on` (or the pull request is already armed or labelled `auto-merge`): `gh pr view <N> --json autoMergeRequest,labels,body,reviews,reviewRequests,closingIssuesReferences`, `gh api --paginate repos/<owner>/<repo>/issues/<N>/comments`, `gh api --paginate repos/<owner>/<repo>/issues/<N>/events`, `uv run --project "$T" sdlc-tools pr auto-merge ready <owner>/<repo> <baseRefName>`, `uv run --project "$T" sdlc-tools bindings "$(git rev-parse --show-toplevel)"` on the clean checkout at `headRefOid`, and `git fetch origin "+refs/heads/<baseRefName>:refs/remotes/origin/<baseRefName>"` then `uv run --project "$T" sdlc-tools bindings --ref "origin/<baseRefName>" "$(git rev-parse --show-toplevel)"` to check the target branch's `Auto-merge` and `Automated review blocks merge` bindings, `auto_merge.criteria_check` in `.ai/sdlc/overlay.yaml`, and `.ai/sdlc/` diff. Read whether auto-merge is armed, whether `headRefOid` still matches the head recorded in `## Auto-merge`, whether the target branch and PR head both set `Auto-merge` to `on` and `Automated review blocks merge` to `yes` with unchanged `.ai/sdlc/`, whether both agree on `auto_merge.criteria_check` (`required` by default, or `off`), whether the repository allows auto-merge and squash merging and `<baseRefName>` requires the `Automated Code Review` status check, whether a human reviewer or team is requested (`reviewRequests`), whether the `auto-merge` label is present or has an `unlabeled` event, whether a human commented or requested changes, which issues `closingIssuesReferences` names, whether a named reviewer reviewed the head or its named check concluded `SUCCESS` alongside `Automated Code Review` `SUCCESS`, and (when `criteria_check` is `required`) whether the head's `<!-- criteria-check -->` comment passed |
 
 So a loop **re-diagnoses before it acts**: read the PR's current state, decide
 what it is, and only then choose a branch. Never assume the state that was true
@@ -759,9 +865,10 @@ These bind on every path, and none of them is a judgment call:
   `mergeStateStatus` first, and the base's log for a failing file the
   branch does not touch, as the CI watch says. `DIRTY` is the conflict the
   mergeability watch merges in. `BEHIND` on a branch that still reads
-  `MERGEABLE` blocks nothing: the next push of a fix brings the base in.
-  With nothing to push, say so and let the human decide, per
-  [No merge-only push](#every-push-goes-out-on-a-current-base).
+  `MERGEABLE` blocks nothing. Under `every push` the next push of a fix
+  brings the base in. With nothing to push, or under `first push`, say so
+  at the handoff and let the human decide, per
+  [Base sync](#base-sync).
 
 ### Not every finding is worth blocking on
 
@@ -817,8 +924,8 @@ Runs when the repo's `Auto-merge` binding reads `on`. With `Auto-merge`
 (`autoMergeRequest` non-null) or carries the `auto-merge` label (for
 example, after a repo turned `Auto-merge` off), follow **Leave
 auto-merge** below first; otherwise skip this entire section: run no
-policy check, leave the pull request in draft, arm nothing, and leave
-merging to a human.
+policy check, leave the pull request's draft state as it is, arm
+nothing, and leave merging to a human.
 
 **Disarm before every push.** Before any `git push` to the pull
 request's branch, check whether auto-merge is enabled:
@@ -878,10 +985,15 @@ git diff --name-only "$(git merge-base HEAD "origin/<baseRefName>")" "origin/<ba
 ```
 
 1. Read the `Auto-merge` and `Automated review blocks merge` bindings on
-   `origin/<baseRefName>` (`CLAUDE.md`, falling back to `AGENTS.md`,
-   following any symlink entry to its target file). If `Auto-merge` on
-   `origin/<baseRefName>` is not `on` (`off`, absent, invalid, or
-   unreadable), or if `Automated review blocks merge` on
+   `origin/<baseRefName>`:
+
+   ```bash
+   uv run --project "$T" sdlc-tools bindings --ref "origin/<baseRefName>" "$(git rev-parse --show-toplevel)"
+   ```
+
+   A non-zero exit, or `"found": false`, makes both unreadable. If
+   `Auto-merge` on `origin/<baseRefName>` is not `on` (`off`, absent,
+   invalid, or unreadable), or if `Automated review blocks merge` on
    `origin/<baseRefName>` is missing, unreadable, or reads anything other
    than `yes` (ignoring optional surrounding single backticks and letter
    case), follow **Leave auto-merge** below immediately and report which
@@ -958,7 +1070,7 @@ auto-merge** below and report the reason. For `pr auto-merge check`,
 treat every non-zero exit (1, 2, or 3), or a JSON `head` that differs
 from `headRefOid`, as `refused`.
 
-**Arming preconditions.** All eight must hold on the same head commit
+**Arming preconditions.** All nine must hold on the same head commit
 (`headRefOid`):
 
 1. `origin/<baseRefName>` still sets `Auto-merge` to `on` with no
@@ -1006,7 +1118,7 @@ from `headRefOid`, as `refused`.
    `Review comment` binding `automatedReview.comment.findings` is `0`.
 6. The Dev flow bindings record `Automated review blocks merge` as `yes`
    (ignoring optional surrounding single backticks and letter case), both
-   on `origin/<baseRefName>` and from
+   from `sdlc-tools bindings --ref "origin/<baseRefName>"` and from
    `sdlc-tools bindings "$(git rev-parse --show-toplevel)"` on the clean
    checkout at `headRefOid`. Any other value or a missing row means
    auto-merge never arms for this pull request.
@@ -1017,15 +1129,18 @@ from `headRefOid`, as `refused`.
    auto-merge never arms for this pull request. `unknown` stands down
    and re-checks; never arm on an unverified answer.
 8. None of the five stops above holds.
+9. When `evidence:` is declared,
+   [the evidence merge gate](#the-evidence-merge-gate) clears
+   `headRefOid`, and no step this session started is still running.
 
-When any of preconditions 1 to 5 fails (other than `origin/<baseRefName>`
+When any of preconditions 1 to 5 or 9 fails (other than `origin/<baseRefName>`
 turning `Auto-merge` off), or when precondition 7 reads `ready:
 unknown`, follow **Stand down** below. When precondition 6 fails,
 precondition 7 reads `ready: no`, precondition 8 fails, or
 `origin/<baseRefName>` turned `Auto-merge` off, follow **Leave
 auto-merge** below.
 
-**Record, undraft, and arm.** When all eight preconditions hold, run these
+**Record, undraft, and arm.** When all nine preconditions hold, run these
 four steps in order:
 
 1. **Ensure and apply the `auto-merge` label.** Invoke
@@ -1065,8 +1180,10 @@ four steps in order:
    added retry or skip, or re-run CI job during the run, or `"none"`.
    Save with `gh pr edit <N> --body-file <body file>`.
 
-3. **Take the PR out of draft and re-check `reviewRequests`.** Run this
-   only when arming:
+3. **Take a draft PR out of draft and re-check `reviewRequests`.** Run
+   this only when arming. `gh pr ready` runs only when
+   `gh pr view <N> --json isDraft --jq .isDraft` prints `true`; a pull
+   request that opened ready skips it:
 
    ```bash
    gh pr ready <N>
@@ -1133,7 +1250,8 @@ agent can clear or when the loop stops while armed: a `pr auto-merge
 check` refusal or any failed arming precondition on the current head
 (red or pending CI, an open review thread, a missing or failing criteria
 check, an automated review finding, a mismatched or dirty checkout, a
-failed fetch, or `pr auto-merge ready` reading `unknown`),
+failed fetch, `pr auto-merge ready` reading `unknown`, or an evidence
+merge gate that holds),
 a newer head commit pushed while armed, a target branch that changed
 `.ai/sdlc/` since the merge base, or the loop stopping while the pull
 request is armed (above):
@@ -1173,7 +1291,7 @@ or unreadable in the Dev flow bindings, `pr auto-merge ready` reading
    change, missing or non-`yes` `Automated review blocks merge` binding,
    each failing `pr auto-merge ready` check with its `fix` line, or
    GitHub error. If the pull request was never armed or
-   labelled `auto-merge`, skip steps 1 to 3, keep it in draft, and name
+   labelled `auto-merge`, skip steps 1 to 3, leave its draft state as it is, and name
    the cause in the handoff message instead.
 4. Follow the pull request as an ordinary pull request and never re-arm
    it.
@@ -1192,6 +1310,13 @@ when they all do, and `waitingOn` names each one that does not:
 
 While a round can still arrive, green means keep watching, and the loop says
 nothing.
+
+When `evidence:` is declared, a settled pull request with an
+[evidence step](#the-evidence-merge-gate) still running also means keep
+watching. Once none runs, run the merge gate's check on the settled head
+before the handoff message. A missing or stale step it names is started on
+the head, as **A new head** says, and a failed phase is fixed as a red
+check; the handoff waits for them.
 
 **Read all four on one poll.** The base branch moves without a push to this
 one, so a head whose checks went green an hour ago can conflict now, with
@@ -1215,7 +1340,9 @@ and nothing announces that the automated pass is over. When `Auto-merge` is
 of this handoff. Otherwise the loop says it, once:
 
 - the pull request is ready for human review and merges cleanly into the
-  integration branch;
+  integration branch. When the evidence merge gate holds, it says instead
+  that the pull request is **not cleared for merge**, and lists each
+  blocking item with its `reason`;
 - when `signals` carries `review-check-completed` without `review-on-head`,
   an explicit note that no named reviewer posted a review on the head commit,
   listing each check name and conclusion from `automatedReview.completedChecks`,
@@ -1226,6 +1353,10 @@ of this handoff. Otherwise the loop says it, once:
 - each inherited failure by check name, red on the integration branch too;
 - when `Auto-merge` is `on`, why the pull request did not arm (the check's
   refusal reasons, failed precondition, or stop).
+
+A pull request not cleared for merge is handed off only when the loop
+cannot clear the items itself, such as a spent push budget or a review
+blocker it pushed back on.
 
 Then the loop stops. With a `Manual review trigger` row, the message ends
 with one question instead:
@@ -1245,8 +1376,8 @@ still sits on the unchanged head, so the review-on-head signal would hand
 off before the requested round lands. On no, the loop stops.
 
 With `Auto-merge` `off` or absent, or when a pull request does not
-qualify or has left auto-merge, undrafting and merging stay human
-actions under the non-goals below. The handoff is a message, not a state
+qualify or has left auto-merge, taking a draft out of draft and merging
+stay human actions under the non-goals below. The handoff is a message, not a state
 change. It hands the pull request to the person who moves it next. With
 `Auto-merge` `on`, [Auto-merge](#auto-merge) governs undrafting and
 arming GitHub's auto-merge.
@@ -1256,14 +1387,14 @@ pull request handed to a human has not merged — the branch still needs its
 checkout.
 
 **Non-goals**: with `Auto-merge` `off` or absent, never merges the pull
-request and never takes the PR out of draft; with `Auto-merge` `on`,
-never takes the PR out of draft outside arming under
+request and never takes a draft PR out of draft; with `Auto-merge` `on`,
+never takes a draft PR out of draft outside arming under
 [Auto-merge](#auto-merge) and never calls `gh pr merge` without `--auto`
 except when GitHub answers that the PR is already in clean status; no
 force-push or history rewrite: plain commit and push only; never
 applies feedback blindly. A merge commit that brings the integration
-branch in is a plain commit and push, so the mergeability watch and the
-merge before each push stay inside these.
+branch in is a plain commit and push, so the mergeability watch and every
+merge [Base sync](#base-sync) calls for stay inside these.
 
 **Error handling.** The repo's CLI being unauthenticated or rate-limited
 → surface to the human, pause rather than crash. A CI failure the agent
@@ -1283,6 +1414,8 @@ Force-push is never the way through; a conflict the loop cannot resolve
 | Binding | This repo's value |
 |---|---|
 | Pull request poll | `sdlc-tools pr status <N>`, from this skill's `tools/sdlc-tools/` |
+| Commit convention | The convention every fix commit follows. When it reads Conventional Commits, or is absent or `unknown`, the subject is `type(scope): summary` with no ticket key; any other convention, the subject shape the row describes |
+| Base sync | Optional. `first push` or `every push`, read as `policy.baseSync`; absent, blank or `unknown` means `first push`. See [Base sync](#base-sync) |
 | Automated reviewer | For the bundled review workflow, `claude`, `codex`, `AUTOMATED_REVIEWER=claude`, or `AUTOMATED_REVIEWER=codex`, which `setup` writes and `code-review-setup` configures. Absent, `unknown`, or a no-reviewer wording such as `none` or `None in CI` expects no CI rounds. For external review apps, configure `review.reviewers` in `.ai/sdlc/overlay.yaml`, which overrides this row. The loop reads configured signals through `pr status`, never branching on provider names |
 | Automated review blocks merge | `yes`, `no`, or `unknown`, read from the integration branch's rules by `setup` or `code-review-setup`. When `yes`, hot-section deferral questions warn that open threads block merge, and [Auto-merge](#auto-merge) may arm when the base branch also requires the `Automated Code Review` status check; any other value or a missing row prevents auto-merge from arming |
 | Autofix push cap | Optional. The pushes the loop may make to a pull request after it opened, before each further push needs the human's yes. A positive integer; absent or `unknown` means 5. `pr status` reads it into `budget.fixPushCap` |
@@ -1290,3 +1423,4 @@ Force-push is never the way through; a conflict the loop cannot resolve
 | Review comment | Optional. The text a review workflow's conversation comment holds and the account that posts it, as `` `<text>` from `<login>` ``, the login `github-actions[bot]` when absent. `pr status` counts each such comment as a round, reads one from a `Manual review trigger`'s account after the trigger as its answer, and holds the pull request on the head's unanswered findings. An absent row reads submitted reviews only |
 | Auto-merge | Optional. `off` or `on`, ignoring letter case; absent or blank means `off`. With `off` or absent, a human merges. With `on`, the loop runs `sdlc-tools pr auto-merge check` from a checkout at the PR head after each review round and arms, disarms, or leaves GitHub's auto-merge per [Auto-merge](#auto-merge), requiring `Automated review blocks merge` to read `yes` and `sdlc-tools pr auto-merge ready` to read `yes`: the repository allows auto-merge and squash merging, and the base branch requires the `Automated Code Review` status check |
 | Interactive review skill | `apptension-review:code-review` |
+| Evidence | Optional, read from `.ai/sdlc/overlay.yaml`'s `evidence:`, not from the bindings. Declared, [the evidence merge gate](#the-evidence-merge-gate) must clear the head before arming auto-merge and before the handoff calls the pull request mergeable |

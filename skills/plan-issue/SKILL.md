@@ -6,7 +6,7 @@ description: Manual skill, run when the human names it or dev-flow invokes it. W
 # Plan a ticket
 
 Take a ticket through the design gate to a plan the human approved.
-`implement-issue` takes that plan to a draft PR. This skill only plans:
+`implement-issue` takes that plan to a pull request. This skill only plans:
 it leaves every commit and every execution skill to `implement-issue`.
 
 ## Two ways to run
@@ -118,7 +118,7 @@ granularity: the file they named, or the component they named and the file
 it lives in. It excludes what that file imports.
 
 The named surface also holds every **companion edit**: an edit the repo's
-bindings file (`CLAUDE.md` or `AGENTS.md`) requires alongside every change
+instructions file (`CLAUDE.md` or `AGENTS.md`) requires alongside every change
 of that kind, such as a version bump and the files a generator rewrites from
 it. Only that file's rule makes an edit a companion. An edit the agent judges
 necessary, however small, is outside the surface.

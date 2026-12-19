@@ -59,8 +59,12 @@ HOOKS_KEYS = ("guard", "context")
 REVIEW_KEYS = ("reviewers",)
 EVIDENCE_KEYS = ("verification", "review")
 EVIDENCE_VERIFICATION_KEYS = ("heading", "command", "phases")
-EVIDENCE_PHASE_KEYS = ("name", "command")
-EVIDENCE_REVIEW_KEYS = ("heading", "block_label", "skip_authors")
+EVIDENCE_PHASE_KEYS = ("name", "command", "blocks", "after")
+EVIDENCE_REVIEW_KEYS = ("heading", "block_label", "skip_authors", "blocks", "after", "tracks")
+EVIDENCE_GATES = ("publish", "merge")
+DEFAULT_EVIDENCE_GATE = "publish"
+EVIDENCE_TRACKS = ("micro", "direct", "design")
+DEFAULT_EVIDENCE_REVIEW_TRACKS = ("direct", "design")
 DEFAULT_EVIDENCE_HEADING = "Verification"
 _COMMIT_TYPE = re.compile(r"[a-zA-Z][a-zA-Z0-9_-]*")
 
@@ -229,9 +233,16 @@ class Review:
 class EvidencePhase:
     name: str
     command: str
+    blocks: str = DEFAULT_EVIDENCE_GATE
+    after: str | None = None
 
-    def as_json(self) -> dict[str, str]:
-        return {"name": self.name, "command": self.command}
+    def as_json(self) -> dict[str, str | None]:
+        return {
+            "name": self.name,
+            "command": self.command,
+            "blocks": self.blocks,
+            "after": self.after,
+        }
 
 
 @dataclass(frozen=True)
@@ -253,12 +264,18 @@ class EvidenceReview:
     heading: str = DEFAULT_EVIDENCE_HEADING
     block_label: str | None = None
     skip_authors: tuple[str, ...] = ()
+    blocks: str = DEFAULT_EVIDENCE_GATE
+    after: str | None = None
+    tracks: tuple[str, ...] = DEFAULT_EVIDENCE_REVIEW_TRACKS
 
     def as_json(self) -> dict[str, object]:
         return {
             "heading": self.heading,
             "blockLabel": self.block_label,
             "skipAuthors": list(self.skip_authors),
+            "blocks": self.blocks,
+            "after": self.after,
+            "tracks": list(self.tracks),
         }
 
 
@@ -1012,39 +1029,7 @@ class _OverlayLoader:
                     "evidence.verification: `phases` must be a non-empty list of phase mappings",
                 )
             else:
-                seen_names: set[str] = set()
-                for index, item in enumerate(seq):
-                    label = f"evidence.verification.phases[{index}]"
-                    if not isinstance(item, Mapping):
-                        self.checker.add(seq.lines[index], f"{label} must be a mapping")
-                        continue
-                    self._strict_keys(item, EVIDENCE_PHASE_KEYS, label)
-                    p_name = item.get("name")
-                    p_cmd = item.get("command")
-                    ok = True
-                    if not _text(p_name) or any(ch.isspace() for ch in str(p_name)):
-                        self.checker.add(
-                            item.lines.get("name", seq.lines[index]),
-                            f"{label}: `name` must be a non-empty string with no whitespace",
-                        )
-                        ok = False
-                    if not _text(p_cmd):
-                        self.checker.add(
-                            item.lines.get("command", seq.lines[index]),
-                            f"{label}: `command` must be a non-empty string",
-                        )
-                        ok = False
-                    if not ok:
-                        continue
-                    name_str = str(p_name)
-                    lowered = name_str.lower()
-                    if lowered in seen_names:
-                        self.checker.add(
-                            item.lines["name"], f"{label}: duplicate phase name `{name_str}`"
-                        )
-                        continue
-                    seen_names.add(lowered)
-                    phases.append(EvidencePhase(name=name_str, command=str(p_cmd).strip()))
+                phases = self._evidence_phases(seq)
         if "command" in raw and "phases" in raw:
             self.checker.add(
                 line,
@@ -1052,7 +1037,163 @@ class _OverlayLoader:
             )
         return EvidenceVerification(heading=heading, command=command, phases=tuple(phases))
 
-    def _evidence_review(self, raw: object, line: int | None) -> EvidenceReview:
+    def _evidence_phases(self, seq: Sequence) -> list[EvidencePhase]:
+        names = [
+            str(item["name"]).lower()
+            if isinstance(item, Mapping) and _text(item.get("name"))
+            else None
+            for item in seq
+        ]
+        # Earlier phases by lowered name: (name, `blocks`), blocks None when invalid.
+        earlier: dict[str, tuple[str, str | None]] = {}
+        phases: list[EvidencePhase] = []
+        for index, item in enumerate(seq):
+            label = f"evidence.verification.phases[{index}]"
+            if not isinstance(item, Mapping):
+                self.checker.add(seq.lines[index], f"{label} must be a mapping")
+                continue
+            later = {name for name in names[index + 1 :] if name is not None}
+            phase = self._evidence_phase(item, label, seq.lines[index], earlier, later)
+            if phase is None:
+                own = names[index]
+                if own is not None:
+                    earlier.setdefault(own, (str(item["name"]), None))
+                continue
+            lowered = phase.name.lower()
+            if any(kept.name.lower() == lowered for kept in phases):
+                self.checker.add(
+                    item.lines["name"], f"{label}: duplicate phase name `{phase.name}`"
+                )
+                continue
+            earlier[lowered] = (phase.name, phase.blocks)
+            phases.append(phase)
+        return phases
+
+    def _evidence_phase(
+        self,
+        item: Mapping,
+        label: str,
+        line: int | None,
+        earlier: dict[str, tuple[str, str | None]],
+        later: set[str],
+    ) -> EvidencePhase | None:
+        self._strict_keys(item, EVIDENCE_PHASE_KEYS, label)
+        p_name = item.get("name")
+        p_cmd = item.get("command")
+        ok = True
+        if not _text(p_name) or any(ch.isspace() for ch in str(p_name)):
+            self.checker.add(
+                item.lines.get("name", line),
+                f"{label}: `name` must be a non-empty string with no whitespace",
+            )
+            ok = False
+        if not _text(p_cmd):
+            self.checker.add(
+                item.lines.get("command", line),
+                f"{label}: `command` must be a non-empty string",
+            )
+            ok = False
+        blocks = self._evidence_blocks(item, label)
+        own = str(p_name).lower() if _text(p_name) else None
+        after = self._evidence_after(item, label, blocks, "phase", earlier, later=later, own=own)
+        if not ok or blocks is None or after is False:
+            return None
+        return EvidencePhase(
+            name=str(p_name),
+            command=str(p_cmd).strip(),
+            blocks=blocks,
+            after=after if isinstance(after, str) else None,
+        )
+
+    def _evidence_blocks(self, item: Mapping, label: str) -> str | None:
+        """The step's `blocks` gate, the default when unset, or None when invalid."""
+        if "blocks" not in item:
+            return DEFAULT_EVIDENCE_GATE
+        val = item["blocks"]
+        if not isinstance(val, str) or val not in EVIDENCE_GATES:
+            self.checker.add(
+                item.lines["blocks"],
+                f"{label}: `blocks` must be one of: {', '.join(EVIDENCE_GATES)}",
+            )
+            return None
+        return val
+
+    def _evidence_after(
+        self,
+        item: Mapping,
+        label: str,
+        blocks: str | None,
+        step: str,
+        earlier: dict[str, tuple[str, str | None]],
+        *,
+        later: set[str],
+        own: str | None = None,
+    ) -> str | None | bool:
+        """The declared name of the phase `after` names, None when unset, or False when invalid.
+
+        `earlier` maps each phase the step may wait on (lowered name) to its
+        declared name and `blocks`, None for a phase that was itself invalid.
+        """
+        if "after" not in item:
+            return None
+        at = item.lines["after"]
+        val = item["after"]
+        if not _text(val) or any(ch.isspace() for ch in str(val)):
+            self.checker.add(at, f"{label}: `after` must be a phase name")
+            return False
+        name = str(val)
+        lowered = name.lower()
+        if own is not None and lowered == own:
+            self.checker.add(at, f"{label}: `after` cannot name the phase itself")
+            return False
+        if lowered in later:
+            self.checker.add(
+                at,
+                f"{label}: `after` names `{name}`, declared later; it must name an earlier phase",
+            )
+            return False
+        if lowered not in earlier:
+            self.checker.add(at, f"{label}: `after` names unknown phase `{name}`")
+            return False
+        declared, target_blocks = earlier[lowered]
+        if blocks == "publish" and target_blocks == "merge":
+            self.checker.add(
+                at,
+                f"{label}: a `blocks: publish` {step} cannot wait on `{name}`, which blocks merge",
+            )
+            return False
+        return declared
+
+    def _evidence_tracks(self, raw: Mapping) -> tuple[str, ...] | None:
+        if "tracks" not in raw:
+            return DEFAULT_EVIDENCE_REVIEW_TRACKS
+        seq = raw["tracks"]
+        if not isinstance(seq, Sequence) or not seq:
+            self.checker.add(
+                raw.lines["tracks"],
+                f"evidence.review: `tracks` must be a non-empty list of: {', '.join(EVIDENCE_TRACKS)}",
+            )
+            return None
+        tracks: list[str] = []
+        ok = True
+        for index, item in enumerate(seq):
+            label = f"evidence.review.tracks[{index}]"
+            if not isinstance(item, str) or item not in EVIDENCE_TRACKS:
+                self.checker.add(
+                    seq.lines[index],
+                    f"{label}: unknown track `{item}`; use micro, direct or design",
+                )
+                ok = False
+            elif item in tracks:
+                self.checker.add(seq.lines[index], f"{label}: duplicate track `{item}`")
+                ok = False
+            else:
+                tracks.append(item)
+        return tuple(tracks) if ok else None
+
+    def _evidence_review(
+        self, raw: object, line: int | None, verification: EvidenceVerification | None = None
+    ) -> EvidenceReview:
         if not isinstance(raw, Mapping):
             self.checker.add(
                 line,
@@ -1102,8 +1243,32 @@ class _OverlayLoader:
                     if lowered not in seen_logins:
                         seen_logins.add(lowered)
                         skip_authors.append(login)
+        blocks = self._evidence_blocks(raw, "evidence.review")
+        after: str | None | bool = None
+        phases = verification.phases if verification is not None else ()
+        if "after" in raw and not phases:
+            self.checker.add(
+                raw.lines["after"],
+                "evidence.review: `after` needs `evidence.verification.phases`; "
+                "there is no phase to wait on",
+            )
+        else:
+            after = self._evidence_after(
+                raw,
+                "evidence.review",
+                blocks,
+                "review",
+                {phase.name.lower(): (phase.name, phase.blocks) for phase in phases},
+                later=set(),
+            )
+        tracks = self._evidence_tracks(raw)
         return EvidenceReview(
-            heading=heading, block_label=block_label, skip_authors=tuple(skip_authors)
+            heading=heading,
+            block_label=block_label,
+            skip_authors=tuple(skip_authors),
+            blocks=blocks or DEFAULT_EVIDENCE_GATE,
+            after=after if isinstance(after, str) else None,
+            tracks=tracks or DEFAULT_EVIDENCE_REVIEW_TRACKS,
         )
 
     def evidence(self, data: Mapping) -> None:
@@ -1126,7 +1291,7 @@ class _OverlayLoader:
             else EvidenceVerification()
         )
         review = (
-            self._evidence_review(value["review"], value.lines["review"])
+            self._evidence_review(value["review"], value.lines["review"], verification)
             if "review" in value
             else EvidenceReview()
         )
@@ -1566,8 +1731,10 @@ MATCH_SCHEMA: dict[str, object] = {
                                 "properties": {
                                     "name": {"type": "string"},
                                     "command": {"type": "string"},
+                                    "blocks": {"enum": list(EVIDENCE_GATES)},
+                                    "after": {"type": ["string", "null"]},
                                 },
-                                "required": ["name", "command"],
+                                "required": ["name", "command", "blocks", "after"],
                                 "additionalProperties": False,
                             },
                         },
@@ -1581,8 +1748,23 @@ MATCH_SCHEMA: dict[str, object] = {
                         "heading": {"type": "string"},
                         "blockLabel": {"type": ["string", "null"]},
                         "skipAuthors": _STRINGS,
+                        "blocks": {"enum": list(EVIDENCE_GATES)},
+                        "after": {"type": ["string", "null"]},
+                        "tracks": {
+                            "type": "array",
+                            "items": {"enum": list(EVIDENCE_TRACKS)},
+                            "minItems": 1,
+                            "uniqueItems": True,
+                        },
                     },
-                    "required": ["heading", "blockLabel", "skipAuthors"],
+                    "required": [
+                        "heading",
+                        "blockLabel",
+                        "skipAuthors",
+                        "blocks",
+                        "after",
+                        "tracks",
+                    ],
                     "additionalProperties": False,
                 },
             },

@@ -20,7 +20,7 @@ it needs no network when uv is between 0.9.17 and 0.12.
 | Command | What it does | Called by |
 |---|---|---|
 | `prune-worktrees [--dry-run] [<repo>]` | Removes worktrees whose GitHub pull requests merged, then runs `git worktree prune` | `prune-worktrees` |
-| `bindings [<repo>]` | Prints the `### Dev flow bindings` table of `CLAUDE.md` or `AGENTS.md`: each row present, absent or `unknown` | `run-preflight` |
+| `bindings [--section <heading>] [--ref <git-ref>] [<repo>]` | Prints the first table under a bindings heading of `CLAUDE.md` or `AGENTS.md`, `Dev flow bindings` unless `--section` names another, matched case-insensitively and skipping fenced code blocks: each row present, absent or `unknown`, and the path of the file it came from, the one to edit, or, with no section, the file a new section goes in. `--ref` reads the files at the repository's top level as they stand at that commit, following a symlinked file one level. For Dev flow bindings it also prints `policy`, the four PR lifecycle rows with each value and whether it came from the row or the default, and exits 2 naming a row whose value is outside its list | Every skill that bundles `sdlc-tools` and reads a binding, such as `run-preflight` for the run, `code-review-setup` for the row it updates, `pr-checks` with `--ref` for the target branch, and `implement-issue` and the `apptension-e2e-testing` skills with `--section "E2E bindings"` |
 | `provenance [<repo>]` | Prints `<!-- apptension-sdlc:version=<ver> bindings=<hash> -->`: the version in the plugin's own manifest, `unknown` without one, and a 12-character SHA-256 of the bindings rows, `none` without a section | `implement-issue`, `log-friction` |
 | `inspect [--strict] [<repo>]` | Checks the bindings rows, the overlay, the why notes, the links between them and the installed assets, and lists each problem as an error or a warning | humans and CI |
 | `overlay match [--diff <ref>] [<path>...]` | Lists the domain briefs, accepted why notes, protected paths and generated entries that apply to the paths, plus the overlay's preflight checks, pull request sections, hooks settings and resolved auto-merge policy | `run-preflight`, `plan-issue`, `implement-issue` |
@@ -254,9 +254,11 @@ assets. The bindings check makes a missing section, or an absent or
 `Issue tracker` or `Verification` row, an error, and any other row of
 setup's template absent or `unknown` a warning. An `Auto-merge` row whose
 value is not `off`, `on` or blank, ignoring letter case, is an error; an
-absent or blank row means `off` with no warning. Every overlay, why-note and
-link problem is an error, except an unknown overlay key that is not a
-near-miss, which is a warning. The assets check reads `.ai/sdlc/installed.json`:
+absent or blank row means `off` with no warning. A `PR state on open`,
+`In review move`, `Orchestrator branch` or `Base sync` row whose value is
+outside its list is an error too; absent, blank or `unknown` is fine.
+Every overlay, why-note and link problem is an error, except an unknown
+overlay key that is not a near-miss, which is a warning. The assets check reads `.ai/sdlc/installed.json`:
 a recorded file that is missing, modified or recorded by an older plugin
 version is a warning, and so is a known installed workflow that exists but
 is not recorded. An error exits 3; warnings exit 0 unless `--strict` is

@@ -2,6 +2,20 @@
 
 Read at step 1. Resolve every row from the repo's own configuration.
 
+An existing row is one the repo's bindings already hold, read through
+`sdlc-tools`, `T` being `tools/sdlc-tools` beside setup's `SKILL.md`:
+
+```text
+uv run --project "$T" sdlc-tools bindings
+uv run --project "$T" sdlc-tools bindings --section "E2E bindings"
+```
+
+The first prints the `### Dev flow bindings` rows, the second the
+`### E2E bindings` rows. `found: false` means the repo has no such section
+yet. Exit 2 from the first means a bindings row holds a value outside its
+list. Report that row with its `error:` and `hint:` lines, and ask the
+human to fix that value by hand before setup continues.
+
 ## Sources
 
 | Value | Source |
@@ -23,7 +37,6 @@ Read at step 1. Resolve every row from the repo's own configuration.
 | Commit convention | The Conventional Commits prefix rate across the last ~50 subject lines |
 | Specs and plans | An existing `### Dev flow bindings` section's own value, and nothing else. With no such section, `unknown`. A planning directory on disk (such as `docs/specs/` or `docs/plans/`) says nothing about whether the repo ignores it, and a row naming a tracked path turns working notes into committed content. The paths and their ignore rule are a human's call |
 | Board | Human-supplied. Carry over an existing row that already names a board view. A carried-over row naming a project and no view is resolved at the gate like a fresh one. Otherwise `unknown` until a human names the GitHub Project, however many the `board` probe returned: the probe proves the owner has a project, and ties none of them to this repo. Under a Jira tracker the row is absent, and that is correct: Jira status transitions carry the card |
-| Task orchestrator | An existing `### Dev flow bindings` row, carried over verbatim, and nothing else. With no row, `unknown`, and the gate asks. `unknown` means this repo works its issues in live sessions, the ordinary case. See [Task orchestrator](#task-orchestrator) |
 | E2E | See [Verification and E2E](#verification-and-e2e) |
 | Product vision | The vision and conventions discovery in [audit.md](audit.md#vision-and-conventions-discovery): an existing row, else a candidate the human confirms. `unknown` until a file is confirmed or drafted |
 | Code conventions | The same discovery. A confirmed `DESIGN.md` alone covers the UI part only, so the row stays `unknown` until a conventions file is confirmed or drafted |
@@ -103,25 +116,11 @@ each `fix` line names what a repository admin changes. With the integration
 branch `unknown`, skip the read; the gate says so. A non-zero exit reads as
 every check `unknown`, with its `error:` line.
 
-## Task orchestrator
-
-The row and this machine's state are two facts, and they stay apart:
-
-- The row is the repo's decision, written into the committed bindings file.
-- Whether this machine is configured differs per developer, because the
-  orchestrator's configuration is git-ignored and never travels with a
-  clone.
-
-Read the row from the bindings or ask for it. An orchestrator binary on
-`PATH`, or an orchestrator directory in this checkout, is one developer's
-install and never evidence for the row. Step 6 probes the machine, the
-only step that acts on it.
-
 ## Verification and E2E
 
-**`E2E` row.** Read the `### E2E bindings` section's `Location` row in the
-bindings file. A suite is bound when `<Location>` holds a
-`playwright.config.{ts,js,mjs,cjs}`. Resolve a bound suite to its spec dir
+**`E2E` row.** Read the `Location` row of the `### E2E bindings` section,
+from `sdlc-tools bindings --section "E2E bindings"`. A suite is bound when
+`<Location>` holds a `playwright.config.{ts,js,mjs,cjs}`. Resolve a bound suite to its spec dir
 by the rule `generate` applies, reading that config only. Its `testDir`
 resolves from `<Location>`, as Playwright resolves it.
 
@@ -161,9 +160,9 @@ A value detection cannot resolve is `unknown`, reported on the gate's
 `Could not determine` line. A guessed default branch or verification
 command is worse than none, because later processes act on it.
 
-Five rows go to the human at the gate when `unknown`: `Board`, `Stack`
-(no manifest recognisable), `Branching model`, `Task orchestrator`, and
-`Automated review blocks merge`.
+Four rows go to the human at the gate when `unknown`: `Board`, `Stack`
+(no manifest recognisable), `Branching model`, and `Automated review
+blocks merge`.
 See [gate.md](gate.md#rows-the-gate-asks-about).
 
 `Stack` is what every filed issue is written in terms of, and what a CI

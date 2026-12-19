@@ -5,8 +5,8 @@ description: Jira ticket handling, called by plan-issue, implement-issue, dev-fl
 
 # Manage a Jira ticket
 
-The caller has resolved the ticket to Jira and read the Dev flow bindings.
-Two rows drive this skill:
+The caller has resolved the ticket to Jira and read the bindings with
+`sdlc-tools bindings`. Three of its values drive this skill:
 
 - `Issue tracker`: `Jira, project key <KEY>, site <site>`, for example
   `your-company.atlassian.net`. This is the recorded site. A repo that
@@ -21,6 +21,11 @@ Two rows drive this skill:
   each, led by the key and separated by `;`:
 
       ABC: In progress → `In Progress`, In review → `Code Review`; XYZ: In progress → `Doing`, In review → none
+
+- `policy.inReviewMove`: `agent` or `workflow`. Under `workflow` the
+  repo's own workflow makes the In review move, so the move to
+  `In progress` skips
+  [validating In review early](references/site-and-transitions.md#validating-in-review-early).
 
 **The ticket's project** is its key's prefix: `ABC` for `ABC-12`. Every
 operation that reads a status or passes a project key uses the ticket's

@@ -100,6 +100,7 @@ now, before any work on the change.
 | Absent from the list, or ambiguous within it | **Stop**, printing what the response showed |
 | Resolves cleanly | Say nothing |
 | `In review` is `none`, or `In progress` is `none` and no transition call was made | Skip, with no output |
+| The caller's `policy.inReviewMove` value reads `workflow` | Skip, with no output. The agent never makes the In review move |
 
 The `In review` move still runs its own resolution and stops.
 

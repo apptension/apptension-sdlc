@@ -1,14 +1,14 @@
 ---
 name: implement-issue
-description: Manual skill, run when the human names it or dev-flow invokes it. Working a ticket end to end is dev-flow. Takes a ticket's plan to a draft PR, and run on its own asks at most one question, the execution method, then nothing until the PR is open.
+description: Manual skill, run when the human names it or dev-flow invokes it. Working a ticket end to end is dev-flow. Takes a ticket's plan to a pull request, and run on its own asks at most one question, the execution method, then nothing until the PR is open.
 ---
 
 # Implement a ticket
 
-Take a ticket's approved plan to a draft pull request. Every concrete
+Take a ticket's approved plan to a pull request. Every concrete
 value (integration branch, verification commands, commit convention) comes
-from the repo's "Dev flow bindings" section in `CLAUDE.md` or `AGENTS.md`,
-read under the bindings rules `run-preflight` applies.
+from the bindings `run-preflight` read with `sdlc-tools bindings`, under the
+bindings rules it applies.
 
 **The tracker skill** is `manage-github-issue` or `manage-jira-ticket`, per
 the tracker `run-preflight` resolved for this ticket.
@@ -90,17 +90,18 @@ Done when the human has answered.
 Read [references/workspace.md](references/workspace.md) and follow it in
 order: resolve the integration branch from the bindings' `Branching model`
 row, prune merged worktrees unless the session runs in a borrowed worktree,
-cut the branch off `origin/<integration branch>` with `--no-track`, then add
+cut the branch off `origin/<integration branch>` with `--no-track` or keep
+the borrowed worktree's branch as its `Cut the branch` table says, then add
 ignore rules for the planning working files.
 
-Name the branch `<type>/<slug>`. `<type>` is the work's commit type (`feat`,
-`fix`, `docs`, `chore`, `refactor`, `ci`, `test`); `<slug>` derives from the
-issue title. A Jira ticket adds its key, `feat/GA-240-stale-identity-after-deletion`,
+Name a branch you cut `<type>/<slug>`. `<type>` is the work's commit type
+(`feat`, `fix`, `docs`, `chore`, `refactor`, `ci`, `test`); `<slug>` derives
+from the issue title. A Jira ticket adds its key, `feat/GA-240-stale-identity-after-deletion`,
 so Jira links the branch. A GitHub issue reached under a Jira tracker has no
 key and gets plain `<type>/<slug>`.
 
-Done when the checkout is on the issue's branch and the ignore check printed
-nothing or you named the lines you added.
+Done when the checkout is on the issue's branch, cut or kept, and the
+ignore check printed nothing or you named the lines you added.
 
 ## 4. Board to In progress and self-assign
 
@@ -113,8 +114,8 @@ today. The tracker skill carries every skip, announcement and stop. Under
 
 ## 6. Implement
 
-Read the repo's bindings file (`CLAUDE.md` or `AGENTS.md`) before editing
-and follow its rules on generated files, version bumps and layout. When this
+Read the repo's instructions file (`CLAUDE.md` or `AGENTS.md`) before
+editing and follow its rules on generated files, version bumps and layout. When this
 session has not read them yet, also read the files its `Product vision` and
 `Code conventions` rows list. A `<file>#<Heading>` value reads that
 section only. A `CONVENTIONS.md` `Read when you touch` table reads only
@@ -262,7 +263,10 @@ git merge origin/<integration branch>
 | Conflict | Resolve all, commit the merge, verify |
 | Conflict you cannot resolve | `git merge --abort`, report the conflicting paths, stop and ask |
 
-Merge, never rebase, and never force-push.
+Merge, never rebase, and never force-push. This merge, and step 10's
+merge when the integration branch has moved since, bring it in before the
+pull request opens. After the pull request opens, `pr-checks`' `Base sync`
+decides when it comes in again.
 
 When the change adds an input to a skill (an argument, a binding row, a
 front-matter field, a file the skill reads), **trace** it through each skill
@@ -281,14 +285,17 @@ trace <skill> <input>, step <n>   → reads it | passes it on | no use
 Run the bindings' verification commands and read the output. When `.ai/sdlc/overlay.yaml`
 declares `evidence:`, run each configured command through
 `sdlc-tools evidence record verification` per [references/evidence.md](references/evidence.md)
-and keep its `summaryLine` for step 10's **Verification** field. On failure,
+and keep its `summaryLine` for step 10's **Verification** field. When its
+`evidence` declares a gate key, run the phases in that reference's gated
+order: publish-blocking phases first, merge-blocking steps started as it
+says. On failure,
 find the root cause before writing a fix: read the failure, form one
 hypothesis, test it, and change code only once the cause is known. Follow
 a systematic-debugging skill in the session when present. **No PR opens on
 red**, with one exception.
 
 An **environment-caused red** is a red the host causes, not the change. The
-draft PR may open on one when all four hold:
+pull request may open on one when all four hold:
 
 - every failing test sits in a file the branch does not touch;
 - the failure set changes between two full runs;
@@ -325,7 +332,8 @@ When UI files changed, affirm the craft checklist from
 [references/ui-craft.md](references/ui-craft.md) under **Experience**.
 
 Done when every command is green and its output read, or its only red
-meets the environment-caused bar above outside opted-in `evidence:` mode,
+meets the environment-caused bar above outside opted-in `evidence:` mode
+(in the gated order, every publish-blocking phase),
 and every new skill input's trace has a note for each consuming step and
 no open gap.
 
@@ -334,11 +342,18 @@ no open gap.
 The `apptension-e2e-testing` plugin is optional. Without it, skip; the flow
 continues under any `E2E` row value.
 
+Read the E2E bindings with `T` the `tools/sdlc-tools` beside this
+`SKILL.md`:
+
+```text
+uv run --project "$T" sdlc-tools bindings --section "E2E bindings"
+```
+
 Run this step when all three hold:
 
-- the bindings file's `### E2E bindings` `Location` has a Playwright config
-  on disk, in an extension `e2e-setup` accepts (`.ts`, `.js`, `.mjs`,
-  `.cjs`), whatever the `E2E` row reads;
+- the `Location` row it prints has a Playwright config on disk, in an
+  extension `e2e-setup` accepts (`.ts`, `.js`, `.mjs`, `.cjs`), whatever
+  the `E2E` row reads;
 - the track is not micro;
 - the run is not standalone.
 
@@ -376,22 +391,29 @@ Done when the step is skipped, declined, or `e2e.md` reaches its end.
 
 ## 9. Commit and push
 
-Commit what step 8 added after step 7's commit, if anything. Conventional
-Commits, one logical change per commit:
+Commit what step 8 added after step 7's commit, if anything, one logical
+change per commit. Every commit this skill makes follows the **commit
+convention**, the `Commit convention` binding. When that row reads
+Conventional Commits, or is absent or `unknown`, the subject is
+`type(scope): summary` with no ticket key, on any tracker:
 
 ```bash
 git commit -m "feat(scope): what changed"
 ```
 
-When `git status` shows nothing to commit, skip the commit. The subject is
-pure Conventional Commits on any tracker; the ticket reference lives in
-the PR body.
+Any other convention: write the subject as the row describes it. The
+ticket reference lives in the PR body unless the row puts it in the
+subject. When `git status` shows nothing to commit, skip the commit.
 
 ### Pre-PR review
 
 Runs once on the design and direct tracks, after step 7's verification bar
 is met and step 8's additions are committed, and before pushing; micro
-skips it. Read [references/pre-pr-review.md](references/pre-pr-review.md):
+skips it. When the overlay's `evidence` section is declared, it runs on
+exactly the tracks `evidence.review.tracks` lists (`direct` and `design`
+by default) and skips every other track. With
+`evidence.review.blocks: merge`, it starts and lands per the gated order in
+[references/evidence.md](references/evidence.md) and holds no push. Read [references/pre-pr-review.md](references/pre-pr-review.md):
 build a review request for `git diff origin/<integration branch>...HEAD`,
 hand it to the review skill (the bindings' optional `Code review skill`
 row, else `review-change`), then fix the Blocking findings it returns and
@@ -411,11 +433,12 @@ review and run `sdlc-tools pr evidence` per
 git push -u origin HEAD
 ```
 
-Done when any step 8 additions are committed, on the design and direct
-tracks the pre-PR review has completed with every confirmed blocker fixed,
-committed and re-verified, and the branch is pushed.
+Done when any step 8 additions are committed, on each track it covers the
+pre-PR review has completed with every confirmed blocker fixed, committed
+and re-verified (or, blocking merge only, is running or held for step 10),
+and the branch is pushed.
 
-## 10. Draft PR, then board to In review
+## 10. Open the PR, then board to In review
 
 First, confirm the branch still merges cleanly into the integration
 branch. Step 7 merged it, so this usually reads `Already up to date`. The
@@ -430,7 +453,7 @@ git merge origin/<integration branch>
 |---|---|
 | `Already up to date` | Pass |
 | Clean merge commit | Rerun step 7 on the merged tree, push, go on |
-| Conflict | No draft PR while it stands. Resolve all, commit the merge, rerun step 7 (and any step 8 E2E specs that ran when conflict resolution changed behaviour or specs), run step 9's pre-PR review on the design and direct tracks, push, go on |
+| Conflict | No PR while it stands. Resolve all, commit the merge, rerun step 7 (and any step 8 E2E specs that ran when conflict resolution changed behaviour or specs), run step 9's pre-PR review on the design and direct tracks, push, go on |
 | Conflict you cannot resolve | `git merge --abort`, report the conflicting paths, stop and ask |
 
 Merge, never rebase, and never force-push.
@@ -478,13 +501,15 @@ carry every field below, whatever the structure's source:
 | Design decision | Design track: the design in ≤ 2 sentences, plus the local spec path when one was written and, in a standalone run, a link to the Plan handoff comment so a reviewer can open it. Direct track: why it met all four criteria. Micro track: the named surface, and whether promotion fired |
 | Product decisions | Every line of the plan's **Product decisions** list, as `question → answer`, one line each, so the scope owner sees what was decided at the design gate. "None" when the plan has none |
 | Experience | UI changes: states, imagery (or no-art), motion/a11y notes, 360×640 / theme checks. Otherwise "N/A — no user-facing UI" |
-| Verification | `command → result` lines from commands actually run in this session, no prose. Follow a verification-evidence skill in the session when present. An environment-caused red from step 7 adds the failure count of each full run, each failure set's rerun result, and the environmental signal |
+| Verification | `command → result` lines from commands actually run in this session, no prose. Follow a verification-evidence skill in the session when present. An environment-caused red from step 7 adds the failure count of each full run, each failure set's rerun result, and the environmental signal. In the gated order, one `→ pending on <sha12>` line per unfinished merge-blocking step, per [references/evidence.md](references/evidence.md#pending-lines) |
 | Merge danger & rollback | The plan's reversibility tier, what could break unnoticed after merge, and how to undo the change: one line for `Composes` and `Extends`, the plan's four-part rollback plan for `One-way door`. See [references/pr-body.md](references/pr-body.md#merge-danger--rollback) |
 | Left undone | Deferred or out-of-scope work, every deferred minor step 6 kept, every confirmed non-blocking finding step 9's pre-PR review deferred, every step 6 finding the human did not file or comment on, a `Filed:` line per approved one (`#N` under GitHub, the full ticket URL under Jira) and a `Commented on:` line per approved comment, in the same form as `Filed:`, or "Nothing" |
 | Overlay sections | Each `prSections` entry [references/overlay.md](references/overlay.md) returned, as its own section after Left undone, filled per its `guidance`. None when the repo has no overlay or no `pr_sections` |
 | Provenance | The line `sdlc-tools provenance` prints, as the body's last line, so a metric can group pull requests by plugin release and bindings. See [references/pr-body.md](references/pr-body.md#provenance) |
 
-The title stays pure Conventional Commits, with no ticket key. Write the
+The title follows step 9's commit convention: `type(scope): summary` with
+no ticket key under Conventional Commits or an absent or `unknown` row,
+otherwise the subject shape the row describes. Write the
 prose by `issue-authoring`'s Style rules (active voice, one name per thing,
 one idea per sentence, plain words in the ASD-STE100 spirit).
 
@@ -499,19 +524,28 @@ file before `gh pr create`.
 
 ```bash
 gh pr create --draft --base <integration branch> \
-  --title "feat(scope): what changed" --body-file <path>
+  --title "<title>" --body-file <path>
 ```
 
-Always pass `--base` with step 3's integration branch, even when redundant.
-Post the Agent context comment now if the body carries its marker.
+The `policy.prStateOnOpen` value `sdlc-tools bindings` prints sets the
+PR's state. `draft`, the default, keeps `--draft`. `ready` drops it, and
+the PR opens ready for review. Always pass `--base` with step 3's
+integration branch, even when redundant. Post the Agent context comment
+now if the body carries its marker. In the gated order, start each
+merge-blocking step held for this point now.
 
-Invoke the tracker skill's `Move the ticket` to `In review`. On GitHub,
-use `sdlc-tools board move <ref> in-review`, not `gh project item-edit`.
+Then the ticket's In review move, by the `policy.inReviewMove` value:
+
+| `policy.inReviewMove` | Do |
+|---|---|
+| `agent`, the default | Invoke the tracker skill's `Move the ticket` to `In review`. On GitHub, use `sdlc-tools board move <ref> in-review`, not `gh project item-edit` |
+| `workflow` | Move nothing, under GitHub and Jira alike, and say once: "The `In review move` binding reads `workflow`, so the repo's workflow moves the ticket to In review." |
+
 Then start the `pr-checks` skill's monitor loop in this same session and
-run it to CI's verdict. With the `Auto-merge` binding `off` or absent,
-the PR stays in draft and a human takes it out; with `Auto-merge` `on`,
-`pr-checks` takes a qualifying PR out of draft only when arming GitHub's
-auto-merge.
+run it to CI's verdict. With the `Auto-merge` binding `off` or absent, a
+human takes a draft PR out of draft and merges; with `Auto-merge` `on`,
+`pr-checks` takes a qualifying draft PR out of draft only when arming
+GitHub's auto-merge.
 
 Done when `pr-checks` reports CI's verdict.
 

@@ -12,8 +12,23 @@ and report the failure instead of rewriting it as success.
 
 ## 1. Resolve the run
 
+A human run reads the bindings through `sdlc-tools`, which ships in
+`tools/sdlc-tools/` beside this `SKILL.md`. When that directory is absent,
+**stop** and say `apptension-sdlc` has to be reinstalled, because the
+install is broken. A scheduled run reads no bindings: its configuration
+fixes the target and the integration branch.
+
+```text
+T=<the directory holding this SKILL.md>/tools/sdlc-tools
+uv run --project "$T" sdlc-tools bindings
+```
+
+Exit 2 means a bindings row holds a value outside its list: **stop** and
+show its `error:` and `hint:` lines, so the human fixes the row. The
+discovery below runs only after an exit 0.
+
 Use the explicit target `SKILL.md` first, then the `Verification skill`
-binding in the project's Dev flow bindings. Otherwise inspect
+row of those bindings. Otherwise inspect
 `.agents/skills/`, `.claude/skills/`, `.cursor/skills/`, `.codex/skills/`, and
 `.opencode/skills/` for Launch and
 Drive sections with a `features/README.md` index. Resolve symlinks, count

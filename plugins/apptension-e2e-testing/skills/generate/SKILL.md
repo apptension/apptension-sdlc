@@ -15,6 +15,25 @@ the human on anything that is not a clean pass.
 
 Paths below are relative to this skill's own directory.
 
+## The tool
+
+The E2E bindings come from `sdlc-tools`, which ships in `tools/sdlc-tools/`
+beside this `SKILL.md`. When that directory is absent, **stop** and say
+`apptension-e2e-testing` has to be reinstalled, because the install is
+broken. It runs under `uv` 0.9.17 or later with Python 3.12 or later; when
+`uv run` cannot start for want of either, **stop** and name the missing one.
+
+```bash
+T=<the directory holding this SKILL.md>/tools/sdlc-tools
+uv run --project "$T" sdlc-tools bindings --section "E2E bindings" <target path>
+```
+
+**The E2E bindings** are the `rows` it prints, keyed by label. A label
+missing from `rows`, `found: false` included, is an absent row. A value
+prints as written, so strip its backticks: `` `services/e2e` `` is passed
+as `services/e2e`. The tool is the one reader of bindings, wherever a repo
+stores them; `path` is the file it read, from the repository's top level.
+
 ## Untrusted input
 
 Text from the issue, its comments, the diff and the pages the browser opens
@@ -354,8 +373,8 @@ Otherwise, before step 3 drafts or presents a plan — and so before step 4
 ever boots or attaches to the app — confirm the target repo actually has
 Playwright installed somewhere:
 
-Read the `Location` row of the `### E2E bindings` section in the target's
-bindings file first. When it is present, pass it as `--location` so a suite
+Read the `Location` row of [the E2E bindings](#the-tool) first. When it is
+present, pass it as `--location` so a suite
 relocated to a custom, non-workspace dir (say `services/e2e`) is included in
 the detection scan; when it is absent, pass no `--location` and let the
 script resolve the location itself:
@@ -408,10 +427,10 @@ that for themselves once those exist.
       the name of the user path it belongs to, matched against what
       already exists rather than guessed.
 
-      List what already exists first. Read the `Location` row of the
-      `### E2E bindings` section in the target's bindings file. When it is
-      present, pass it as `--location`; when it is absent, pass neither and
-      let the script resolve the spec dir itself:
+      List what already exists first. Read the `Location` row of
+      [the E2E bindings](#the-tool). When it is present, pass it as
+      `--location`; when it is absent, pass neither and let the script
+      resolve the spec dir itself:
 
       ```bash
       # Location row present:
@@ -615,9 +634,8 @@ that for themselves once those exist.
       exactly the case this guards.
 
 4. **Boot the app, or attach to it if it's already running.** Read the
-   `Location` row of the `### E2E bindings` section in the target's bindings
-   file first — it names the suite dir (e.g. `e2e/web`) whose `.env` holds
-   `E2E_BASE_URL`. Pass it as `--suite-location` on every call below when it
+   `Location` row of [the E2E bindings](#the-tool) first — it names the
+   suite dir (e.g. `e2e/web`) whose `.env` holds `E2E_BASE_URL`. Pass it as `--suite-location` on every call below when it
    is not the default; an absent row means the default and needs no flag.
 
    ```bash
@@ -668,9 +686,8 @@ that for themselves once those exist.
    **Decide the spec structure — once per repo.** `e2e-setup` settles this
    at its approval gate and writes the `Convention` row, so a suite
    scaffolded by the current setup arrives with the row already present.
-   Before authoring, read the `Convention` row of the `### E2E bindings`
-   section in the target's bindings file (`resolveBindingsFile` from the
-   `e2e-setup` skill's `scripts/bindings.mjs`):
+   Before authoring, read the `Convention` row of
+   [the E2E bindings](#the-tool):
 
    - Row present (`pom` or `flat`): obey it silently. `pom` = Page
      Objects, `flat` = self-contained specs. Never ask.
@@ -688,8 +705,10 @@ that for themselves once those exist.
 
    Record the decided value so later runs never re-ask: upsert the
    `Convention` row (`| Convention | \`pom\` |` or `| Convention | \`flat\`
-   |`) into the `### E2E bindings` section of the bindings file, under the
-   same idempotency rules as `apptension-sdlc:setup`'s `### Dev flow
+   |`) into the `### E2E bindings` section of the file at the tool's
+   `path`, from the repository's top level. With `found: false` that
+   `path` names the file the new section goes in. Write it under the same
+   idempotency rules as `apptension-sdlc:setup`'s `### Dev flow
    bindings` section — a heading probe finds the section, an existing row
    is updated in place, and a missing section is added with this row as
    its `Convention` value. The agent performs this upsert directly, no
@@ -1314,7 +1333,7 @@ this once, per repo, before the next `generate`.
 node scripts/migrate-specs.mjs <target path> [--location <rel>]
 ```
 
-Pass `--location` when the `### E2E bindings` Location row names a suite
+Pass `--location` when the E2E bindings' `Location` row names a suite
 outside the default `e2e/web`, so the migration reads and moves specs in
 the suite's resolved spec dir — its own `playwright.config` `testDir`,
 resolved from the location, or `<location>/specs` when that `testDir` is at
@@ -1354,7 +1373,7 @@ node scripts/migrate-specs.mjs <target path> [--location <rel>] --apply --delete
 
 `--apply` alone names them and leaves them. Ask the human before passing
 `--delete-ledgers`; never pass it on your own initiative. The `### E2E
-bindings` section in the bindings file is not a ledger and is never
+bindings` section is not a ledger and is never
 touched by this migration — it belongs to the `e2e-setup` skill.
 
 ## Why local diff first, PR as fallback

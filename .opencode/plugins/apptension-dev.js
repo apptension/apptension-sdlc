@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -60,6 +61,59 @@ function resolveSelectedPlugins({ worktree, configDir }) {
 }
 
 
+// uv puts a project's venv bin/ on PATH, and PATH cannot hold a directory
+// whose name has a ':'. OpenCode installs this package under a folder named
+// after its spec, such as "apptension-dev-toolkit@git+https:/github.com/...",
+// so a skill's `uv run --project "$T" sdlc-tools` fails there. Skills are
+// registered through a link whose path has no ':', in the user's cache or
+// the temp folder, and each skill builds $T from where OpenCode found its
+// SKILL.md.
+function colonFreeRoot(root) {
+  if (process.platform === 'win32' || !root.includes(':')) return root;
+  const hash = crypto.createHash('sha256').update(root).digest('hex').slice(0, 16);
+  // The XDG spec says to ignore a relative XDG_CACHE_HOME. Each folder is
+  // tried in turn, since one can hold a ':' or refuse the link.
+  const xdgCache = process.env.XDG_CACHE_HOME;
+  const folders = [
+    ...(xdgCache && path.isAbsolute(xdgCache) ? [xdgCache] : []),
+    path.join(os.homedir(), '.cache'),
+    os.tmpdir(),
+  ];
+  const errors = [];
+  for (const folder of folders) {
+    const link = path.join(folder, 'apptension-dev', 'opencode', hash);
+    if (link.includes(':')) {
+      errors.push(`${link}: the path holds a colon`);
+      continue;
+    }
+    try {
+      linkTo(root, link);
+      return link;
+    } catch (err) {
+      errors.push(`${link}: ${err.message}`);
+    }
+  }
+  console.warn(
+    `[apptension-dev] cannot link ${root} from a path without a colon (${errors.join('; ')}). Skills that run sdlc-tools fail from a path with a colon.`,
+  );
+  return root;
+}
+
+function linkTo(root, link) {
+  let target;
+  try {
+    target = fs.readlinkSync(link);
+  } catch (err) {
+    if (err.code !== 'ENOENT') throw err;
+  }
+  if (target === root) return;
+  fs.mkdirSync(path.dirname(link), { recursive: true });
+  const tmp = `${link}.${process.pid}.tmp`;
+  fs.rmSync(tmp, { force: true });
+  fs.symlinkSync(root, tmp, 'dir');
+  fs.renameSync(tmp, link);
+}
+
 function registerSelectedPlugins(
   config,
   selected,
@@ -70,6 +124,8 @@ function registerSelectedPlugins(
   config.skills ??= {};
   config.skills.paths ??= [];
   config.command ??= {};
+  const packageRoot = path.resolve(fileURLToPath(new URL('../..', moduleUrl)));
+  let skillsRoot;
   for (const name of [...new Set(selected)]) {
     if (EXTERNAL_PLUGINS.has(name)) {
       throw new Error(
@@ -83,7 +139,11 @@ function registerSelectedPlugins(
     }
     const relativePath = LOCAL_PLUGINS[name];
     if (relativePath !== null) {
-      const absolutePath = path.resolve(fileURLToPath(new URL(relativePath, moduleUrl)));
+      skillsRoot ??= colonFreeRoot(packageRoot);
+      const absolutePath = path.join(
+        skillsRoot,
+        path.relative(packageRoot, path.resolve(fileURLToPath(new URL(relativePath, moduleUrl)))),
+      );
       if (!config.skills.paths.includes(absolutePath)) config.skills.paths.push(absolutePath);
     }
     for (const [commandName, command] of Object.entries(LOCAL_COMMANDS[name] ?? {})) {

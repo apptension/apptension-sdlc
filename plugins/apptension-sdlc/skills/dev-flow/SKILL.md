@@ -1,6 +1,6 @@
 ---
 name: dev-flow
-description: Use when working a ticket in this repo — a GitHub issue or a Jira ticket, per the Issue tracker binding — taking it to a draft PR. Covers pre-flight checks, branch naming, the design gate (when full design can be skipped), project-board or Jira status sync, verification, and the required draft-PR body. Trigger on intent like "work issue #6", "work GA-240", "let's pick up 14", "implement this issue", "take this ticket to a PR", or a bare Jira key.
+description: Use when working a ticket in this repo — a GitHub issue or a Jira ticket, per the Issue tracker binding — taking it to a pull request. Covers pre-flight checks, branch naming, the design gate (when full design can be skipped), project-board or Jira status sync, verification, and the required PR body. Trigger on intent like "work issue #6", "work GA-240", "let's pick up 14", "implement this issue", "take this ticket to a PR", or a bare Jira key.
 requires:
   - id: dev-flow-bindings
     label: Repo bindings recorded for agents
@@ -45,7 +45,7 @@ requires:
 # Agent-driven development flow
 
 Takes a ticket (GitHub issue or Jira ticket, per the `Issue tracker`
-binding) to a draft PR in one session, by running two skills in order,
+binding) to a pull request in one session, by running two skills in order,
 then reviews the run for friction.
 
 If `plan-issue`, `implement-issue`, `run-preflight`, `manage-github-issue`,
@@ -65,7 +65,7 @@ If `plan-issue`, `implement-issue`, `run-preflight`, `manage-github-issue`,
    `dev-flow`, with the plan from step 1. It asks the execution method
    for a multi-task design-track plan when the harness supports subagents,
    then runs its `Workspace` step and its steps from `Implement` through
-   `Draft PR, then board to In review`, which starts `pr-checks`.
+   `Open the PR, then board to In review`, which starts `pr-checks`.
 3. Invoke `log-friction` once, saying it runs under `dev-flow`, at the
    first of these in the `pr-checks` loop: the loop hands off, or the
    pull request merges. The handoff comes when the pull request is
@@ -78,10 +78,11 @@ If `plan-issue`, `implement-issue`, `run-preflight`, `manage-github-issue`,
    stop on the human's word, or a pull request closed without merging,
    ends the run without it.
 
-The `Auto-merge` binding governs merging: with `Auto-merge` `off` or
-absent, the pull request stays in draft and a human merges; with
-`Auto-merge` `on`, `pr-checks` checks each reviewed head and arms
-GitHub's auto-merge when it qualifies.
+The `PR state on open` binding decides whether the pull request opens as
+a draft, the default, or ready for review. The `Auto-merge` binding
+governs merging: with `Auto-merge` `off` or absent, a human merges and
+takes a draft out of draft; with `Auto-merge` `on`, `pr-checks` checks
+each reviewed head and arms GitHub's auto-merge when it qualifies.
 
 A plan made in this run stays in the session, and nothing is posted to
 the ticket. The acceptance criteria the gate changed are the exception:
@@ -94,4 +95,5 @@ turns out to be a `One-way door` under a plan with no rollback plan.
 
 To keep the phases apart, a human runs `plan-issue` on its own, which
 posts the plan to the ticket, and later `implement-issue`, which works
-from that comment and asks at most the execution method before the draft PR.
+from that comment and asks at most the execution method before the pull
+request opens.

@@ -62,7 +62,8 @@ git worktree add --detach "$probe_root/a" <remote>/<default branch>
 ```
 
 Run the bootstrap the repo documents, as written, in `$probe_root/a`: the
-`README`, the contributing docs, and any setup the bindings file describes.
+`README`, the contributing docs, and any setup the repo's instructions
+file (`CLAUDE.md` or `AGENTS.md`) describes.
 Time it. Record
 each command, its exit code and its duration. Every step you had to add,
 guess or repeat beyond the documented sequence is a finding, cited with the

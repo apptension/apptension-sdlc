@@ -62,7 +62,8 @@ From step 3 on, every exit runs step 7's teardown, including every stop.
    It copies those paths, every suite file the fix changed, and the suite's
    `.env` and `.auth/`, and deletes each suite file the fix deleted, listed
    in `removed`. Pass `--suite-location` when the `Location` row
-   names a suite outside `e2e/web`.
+   of the E2E bindings, as `SKILL.md`'s `The tool` reads them, names a
+   suite outside `e2e/web`.
 
    | Status | Do |
    |---|---|

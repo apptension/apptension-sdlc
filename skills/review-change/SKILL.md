@@ -1,6 +1,6 @@
 ---
 name: review-change
-description: Code review of a branch's full diff before its pull request opens, called by implement-issue's pre-PR review. Runs one review pass through the highest available reviewer tier, marks every changed mechanism on the check-edge-cases axes, verifies each finding against the tree, and returns them graded Blocking or Non-blocking.
+description: Code review of a branch's full diff, before its pull request opens or, when the evidence overlay makes review block merge, alongside the merge-blocking steps, called by implement-issue's pre-PR review. Runs one review pass through the highest available reviewer tier, marks every changed mechanism on the check-edge-cases axes, verifies each finding against the tree, and returns them graded Blocking or Non-blocking.
 ---
 
 # Review a change

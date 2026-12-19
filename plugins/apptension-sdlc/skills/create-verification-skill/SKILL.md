@@ -22,8 +22,22 @@ This skill supplies the method; the project supplies the application.
 
 ## 1. Find the target and learn the application
 
+Without an explicit target path, read the bindings through `sdlc-tools`,
+which ships in `tools/sdlc-tools/` beside this `SKILL.md`. When that
+directory is absent, **stop** and say `apptension-sdlc` has to be
+reinstalled, because the install is broken.
+
+```text
+T=<the directory holding this SKILL.md>/tools/sdlc-tools
+uv run --project "$T" sdlc-tools bindings
+```
+
+Exit 2 means a bindings row holds a value outside its list: **stop** and
+show its `error:` and `hint:` lines, so the human fixes the row. The
+discovery below runs only after an exit 0.
+
 Read the explicit target path, or the optional `Verification skill` row
-in the project's Dev flow bindings. Otherwise inspect `.agents/skills/`,
+of those bindings. Otherwise inspect `.agents/skills/`,
 `.claude/skills/`, `.cursor/skills/`, `.codex/skills/`, and `.opencode/skills/`
 for skills with Launch and Drive
 sections and a `features/README.md` index. Resolve symlinks and count each

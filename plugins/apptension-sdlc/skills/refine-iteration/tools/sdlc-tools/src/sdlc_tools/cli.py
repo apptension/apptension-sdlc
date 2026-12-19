@@ -83,7 +83,7 @@ COMMANDS: Registry = {
     ),
     "bindings": Command(
         name="bindings",
-        summary="Read the Dev flow bindings table as JSON",
+        summary="Read a bindings table, Dev flow bindings by default, as JSON",
         help=bindings.HELP,
         run=bindings.run,
         schema=bindings.SCHEMA,

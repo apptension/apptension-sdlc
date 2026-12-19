@@ -260,10 +260,25 @@ touches, so an operator who knows one install knows them all.
 ## The install procedure
 
 1. **Pre-flight.** `gh auth status` succeeds; the operator can set
-   repository variables (needs admin); the repo's bindings table is
-   located (`CLAUDE.md`, or `AGENTS.md` where that is the repo's
-   agent-instruction file); its `Branching model` row names the
-   integration branch. Read whether an open review thread blocks a merge
+   repository variables (needs admin); the repo's bindings are found,
+   `T` being `tools/sdlc-tools` beside this `SKILL.md`:
+
+   ```bash
+   uv run --project "$T" sdlc-tools bindings
+   ```
+
+   Exit 2 means a bindings row holds a value outside its list: **stop**
+   and show its `error:` and `hint:` lines, so the human fixes the row.
+
+   It prints `found: true`, its `path`, from the repository's top level,
+   is the instruction file step 4's row diffs edit, and its `Branching
+   model` row names the integration branch. With `T` absent, say
+   `apptension-sdlc` has to be reinstalled and ask the human for each value
+   the bindings would settle: the integration branch, the instruction file
+   that holds the Dev flow bindings, and its current `Automated reviewer`
+   and `Automated review blocks merge` values, which stand in for the
+   bindings everywhere below. The install proceeds, and step 8 skips the
+   record. Read whether an open review thread blocks a merge
    into that branch, from both places GitHub can require it:
 
    ```bash
@@ -301,12 +316,12 @@ touches, so an operator who knows one install knows them all.
    Check the configuration beside them:
    - **Bundled review:** `gh variable list` shows `AUTOMATED_REVIEWER` at the
      resolved value (and any approved optional variables at theirs),
-     `gh secret list` shows the matching key's name, and the bindings table
-     carries `Automated reviewer` and `Automated review blocks merge` matching
-     step 1's read.
+     `gh secret list` shows the matching key's name, and the bindings
+     `sdlc-tools bindings` prints carry `Automated reviewer` and `Automated
+     review blocks merge` matching step 1's read.
    - **External review gate:** `.ai/sdlc/overlay.yaml` declares non-empty
-     `review.reviewers`, and the bindings table carries
-     `Automated review blocks merge` matching step 1's read. When the
+     `review.reviewers`, and the bindings `sdlc-tools bindings` prints
+     carry `Automated review blocks merge` matching step 1's read. When the
      standalone acceptance-criteria check is also selected, `gh variable list`
      shows `CRITERIA_CHECK_PROVIDER` at the resolved value and `gh secret list`
      shows the matching key's name.

@@ -36,8 +36,10 @@ from .github import graphql
 from .sanitize import REPORT_SCHEMA, Fence
 
 EXIT_UNMET = 3
+GATES = ("publish", "merge")
+DEFAULT_GATE = "publish"
+_DEFERRED_REASON = "blocks merge only; not required to publish"
 
-_REVIEW_LINE = re.compile(r"\breview(?:ed|er|s)?\b", re.IGNORECASE)
 _FIXES_AFTER_REVIEW = re.compile(
     r"fixes-after-review\b.*?\breviewed\s+([0-9a-fA-F]{7,40})\b.*?\bfixed\s+through\s+([0-9a-fA-F]{7,40})\b",
     re.IGNORECASE,
@@ -60,8 +62,20 @@ _CLEAN_REVIEW_LINE = re.compile(
     r"\b(?:clean|pass|passed|approved|ok|lgtm|no\s+blockers|0\s+open\s+blockers)\b",
     re.IGNORECASE,
 )
+# A `<step> → pending on <sha>` line: the step has not run on that commit yet.
+_PENDING_RESULT = re.compile(r"^\s*pending\b", re.IGNORECASE)
 _BASE_SHA = re.compile(r"\bbase\s+([0-9a-fA-F]{7,40})\b", re.IGNORECASE)
 _CMD_KEY = re.compile(r"`([^`]+)`")
+
+# The review entry is the `pre-PR review (<reviewer>) -> ...` line that
+# `evidence record review` prints. A verification command that names review,
+# such as `npm run code-review`, is a verification line, not the review entry.
+_REVIEW_ENTRY_PREFIX = "pre-pr review"
+
+
+def _is_review_entry(line: str) -> bool:
+    return line.lstrip(" -*\t").lower().startswith(_REVIEW_ENTRY_PREFIX)
+
 
 _PR_EVIDENCE_QUERY = """\
 query($owner: String!, $repo: String!, $number: Int!, $commitsCursor: String, $labelsCursor: String) {
@@ -231,11 +245,146 @@ def _line_verdict(line: str) -> str | None:
     if pr_body.has_dirty_marker([line]):
         return "dirty"
     result = _result_text(line)
+    if _PENDING_RESULT.search(result):
+        return "pending"
     if _FAIL_RESULT.search(result):
         return "fail"
     if _PASS_LINE.search(result):
         return "pass"
     return None
+
+
+def _required_at(blocks: str, gate: str) -> bool:
+    """True when a step that blocks `blocks` must pass at `gate`."""
+    return gate == "merge" or blocks == "publish"
+
+
+def _defer_item(item: dict[str, Any]) -> dict[str, Any]:
+    """Recast an item the gate does not require, so it can never fail the gate.
+
+    A passing or warning result keeps its real state. A blocked result keeps its
+    state as a warning. Anything else (missing, stale, unknown) becomes pending.
+    """
+    out = {**item, "gate": "merge"}
+    if item["severity"] != "error":
+        return out
+    if item["state"] == "blocked":
+        out["severity"] = "warning"
+        out["reason"] = f"{_DEFERRED_REASON}, but {item['reason']}"
+        return out
+    out.pop("stalenessKind", None)
+    out.update(state="pending", severity="ok", reason=f"{_DEFERRED_REASON} ({item['reason']})")
+    return out
+
+
+def _phase_entry(result: dict[str, Any], phase: overlay.EvidencePhase, gate: str) -> dict[str, Any]:
+    entry: dict[str, Any] = {
+        "name": result["phase"],
+        "state": result["state"],
+        "observedSha": result["sha"],
+        "blocks": phase.blocks,
+        "after": phase.after,
+    }
+    if not _required_at(phase.blocks, gate):
+        entry["gate"] = "merge"
+        if result["state"] not in ("current", "blocked"):
+            entry["state"] = "pending"
+    return entry
+
+
+def _deferred_phases_item(
+    deferred: list[dict[str, Any]], source: Callable[[dict[str, Any]], str], trust: str
+) -> dict[str, Any]:
+    """Verification item when the gate requires none of the phases."""
+    blocked = [r for r in deferred if r["state"] == "blocked"]
+    if blocked:
+        state, observed = "blocked", blocked[0]["sha"]
+    elif all(r["state"] == "current" for r in deferred):
+        state, observed = "current", deferred[0]["sha"]
+    else:
+        state, observed = "pending", None
+    reasons = "; ".join(r["reason"] for r in deferred)
+    return {
+        "id": "verification",
+        "state": state,
+        "severity": "warning" if blocked else "ok",
+        "trust": trust,
+        "observedSha": observed,
+        "source": source((blocked or deferred)[0]),
+        "reason": f"{_DEFERRED_REASON} ({reasons})",
+        "gate": "merge",
+    }
+
+
+def _aggregate_phases(
+    results: list[dict[str, Any]],
+    phases: list[overlay.EvidencePhase | None],
+    gate: str,
+    *,
+    trust: str,
+    head_sha: str,
+    source: Callable[[dict[str, Any]], str],
+) -> dict[str, Any]:
+    """Fold per-phase results into one `verification` item for `gate`.
+
+    Only phases the gate requires decide the state: blocked > unknown > stale >
+    missing > current. A failed phase the gate does not require turns a passing
+    item into a warning; one that has not run is listed as pending.
+    """
+    pairs = list(zip(results, phases, strict=True))
+    required = [r for r, p in pairs if p is None or _required_at(p.blocks, gate)]
+    deferred = [r for r, p in pairs if p is not None and not _required_at(p.blocks, gate)]
+    summary = [_phase_entry(r, p, gate) for r, p in pairs if p is not None] or None
+    item = _required_phases_item(required, trust=trust, head_sha=head_sha, source=source)
+    if item is None:
+        item = _deferred_phases_item(deferred, source, trust)
+    else:
+        blocked = [r for r in deferred if r["state"] == "blocked"]
+        if blocked and item["severity"] == "ok":
+            item["severity"] = "warning"
+            item["reason"] += "; " + "; ".join(
+                f"{_DEFERRED_REASON}, but {r['reason']}" for r in blocked
+            )
+    if summary is not None:
+        item["phases"] = summary
+    return item
+
+
+def _required_phases_item(
+    required: list[dict[str, Any]],
+    *,
+    trust: str,
+    head_sha: str,
+    source: Callable[[dict[str, Any]], str],
+) -> dict[str, Any] | None:
+    if not required:
+        return None
+    for priority in ("blocked", "unknown", "stale", "missing"):
+        hits = [r for r in required if r["state"] == priority]
+        if not hits:
+            continue
+        first = hits[0]
+        item: dict[str, Any] = {
+            "id": "verification",
+            "state": priority,
+            "severity": "error",
+            "trust": trust,
+            "observedSha": first["sha"],
+            "source": source(first),
+            "reason": "; ".join(h["reason"] for h in hits),
+        }
+        if priority == "stale" and "stalenessKind" in first:
+            item["stalenessKind"] = first["stalenessKind"]
+        return item
+    return {
+        "id": "verification",
+        "state": "current",
+        "severity": "ok",
+        "trust": trust,
+        "observedSha": head_sha,
+        "source": source(required[-1]),
+        "reason": "; ".join(r["reason"] for r in required),
+    }
 
 
 def _verification_failure_reason(latest: VerificationReceipt) -> str:
@@ -306,7 +455,7 @@ def _eval_single_phase(
 
 
 def _eval_local_verification(
-    policy: overlay.EvidenceConfig, snapshot: EvidenceSnapshot
+    policy: overlay.EvidenceConfig, snapshot: EvidenceSnapshot, gate: str = DEFAULT_GATE
 ) -> dict[str, Any]:
     if snapshot.working_tree_clean is False:
         return {
@@ -333,45 +482,14 @@ def _eval_local_verification(
     phases: list[overlay.EvidencePhase | None] = list(ver.phases) if ver.phases else [None]
     single_cmd = ver.command if not ver.phases else None
     phase_results = [_eval_single_phase(phase, single_cmd, snapshot) for phase in phases]
-    phase_summary = (
-        [{"name": p["phase"], "state": p["state"], "observedSha": p["sha"]} for p in phase_results]
-        if ver.phases
-        else None
+    return _aggregate_phases(
+        phase_results,
+        phases,
+        gate,
+        trust="local-receipt",
+        head_sha=snapshot.head_sha,
+        source=lambda r: r["source"],
     )
-
-    # Aggregate across phases: blocked > unknown > stale > missing > current.
-    for priority in ("blocked", "unknown", "stale", "missing"):
-        hits = [p for p in phase_results if p["state"] == priority]
-        if not hits:
-            continue
-        first = hits[0]
-        item: dict[str, Any] = {
-            "id": "verification",
-            "state": priority,
-            "severity": "error",
-            "trust": "local-receipt",
-            "observedSha": first["sha"],
-            "source": first["source"],
-            "reason": "; ".join(h["reason"] for h in hits),
-        }
-        if priority == "stale" and "stalenessKind" in first:
-            item["stalenessKind"] = first["stalenessKind"]
-        if phase_summary is not None:
-            item["phases"] = phase_summary
-        return item
-
-    item = {
-        "id": "verification",
-        "state": "current",
-        "severity": "ok",
-        "trust": "local-receipt",
-        "observedSha": snapshot.head_sha,
-        "source": phase_results[-1]["source"],
-        "reason": "; ".join(p["reason"] for p in phase_results),
-    }
-    if phase_summary is not None:
-        item["phases"] = phase_summary
-    return item
 
 
 def _match_pr_sha(token: str, head_sha: str, pr_commits: tuple[str, ...]) -> str | None:
@@ -506,6 +624,13 @@ def _eval_pr_single_phase(
             "sha": snapshot.head_sha,
             "reason": f"phase `{phase.name}` on {snapshot.head_sha[:12]} had uncommitted changes",
         }
+    if latest_head == "pending":
+        return {
+            "phase": phase.name,
+            "state": "missing",
+            "sha": None,
+            "reason": f"phase `{phase.name}` is pending on {snapshot.head_sha[:12]}",
+        }
     passing_older = [line for line in phase_lines if _line_verdict(line) == "pass"]
     matched = _resolve_unique_shas(pr_body.extract_shas(passing_older, reject_dirty=True), snapshot)
     if matched:
@@ -532,37 +657,17 @@ def _eval_pr_verification_phases(
     ver_lines: list[str],
     heading: str,
     snapshot: EvidenceSnapshot,
+    gate: str = DEFAULT_GATE,
 ) -> dict[str, Any]:
     results = [_eval_pr_single_phase(p, ver_lines, heading, snapshot) for p in phases]
-    summary = [{"name": r["phase"], "state": r["state"], "observedSha": r["sha"]} for r in results]
-    for priority in ("blocked", "unknown", "stale", "missing"):
-        hits = [r for r in results if r["state"] == priority]
-        if not hits:
-            continue
-        first = hits[0]
-        item: dict[str, Any] = {
-            "id": "verification",
-            "state": priority,
-            "severity": "error",
-            "trust": "self-reported",
-            "observedSha": first["sha"],
-            "source": f"body:{heading}",
-            "reason": "; ".join(h["reason"] for h in hits),
-            "phases": summary,
-        }
-        if priority == "stale" and "stalenessKind" in first:
-            item["stalenessKind"] = first["stalenessKind"]
-        return item
-    return {
-        "id": "verification",
-        "state": "current",
-        "severity": "ok",
-        "trust": "self-reported",
-        "observedSha": snapshot.head_sha,
-        "source": f"body:{heading}",
-        "reason": "; ".join(r["reason"] for r in results),
-        "phases": summary,
-    }
+    return _aggregate_phases(
+        results,
+        list(phases),
+        gate,
+        trust="self-reported",
+        head_sha=snapshot.head_sha,
+        source=lambda _r: f"body:{heading}",
+    )
 
 
 def _eval_pr_verification_head(
@@ -602,6 +707,16 @@ def _eval_pr_verification_head(
             "source": f"body:{heading}",
             "reason": f"`{heading}` names HEAD {snapshot.head_sha[:12]} with uncommitted changes present",
         }
+    if "pending" in values:
+        return {
+            "id": "verification",
+            "state": "missing",
+            "severity": "error",
+            "trust": "self-reported",
+            "observedSha": None,
+            "source": f"body:{heading}",
+            "reason": f"`{heading}` records a run pending on HEAD {snapshot.head_sha[:12]}",
+        }
     if "pass" in values:
         return {
             "id": "verification",
@@ -623,7 +738,7 @@ def _match_pr_command_line(line: str, command: str) -> bool:
 
 
 def _eval_pr_verification(
-    policy: overlay.EvidenceConfig, snapshot: EvidenceSnapshot
+    policy: overlay.EvidenceConfig, snapshot: EvidenceSnapshot, gate: str = DEFAULT_GATE
 ) -> dict[str, Any]:
     heading = policy.verification.heading
     sections = pr_body.extract_sections(snapshot.body or "", heading)
@@ -638,12 +753,10 @@ def _eval_pr_verification(
             "reason": f"PR body has no `{heading}` section",
         }
     lines = [line for section in sections for line in section]
-    ver_lines = [
-        line for line in lines if not line.lstrip(" -*\t").lower().startswith("pre-pr review")
-    ]
+    ver_lines = [line for line in lines if not _is_review_entry(line)]
     if policy.verification.phases:
         return _eval_pr_verification_phases(
-            policy.verification.phases, ver_lines, heading, snapshot
+            policy.verification.phases, ver_lines, heading, snapshot, gate
         )
     if policy.verification.command is not None:
         ver_lines = [
@@ -681,19 +794,39 @@ def _eval_pr_verification(
     }
 
 
+def _select_review(reviews: tuple[ReviewReceipt, ...], head_sha: str) -> ReviewReceipt:
+    """Newest receipt naming HEAD as reviewed or fixed-through, else the newest receipt.
+
+    A late result for an older commit cannot shadow the review of HEAD, and since
+    it does not name HEAD, it is judged by the commits that landed after it.
+    """
+    on_head = [r for r in reviews if head_sha in (r.reviewed_head, r.fixed_through)]
+    return on_head[-1] if on_head else reviews[-1]
+
+
+def _track_skip(
+    policy: overlay.EvidenceConfig, snapshot: EvidenceSnapshot
+) -> dict[str, Any] | None:
+    track = snapshot.track
+    if track is None or track in policy.review.tracks:
+        return None
+    return {
+        "id": "review",
+        "state": "skipped",
+        "severity": "ok",
+        "trust": "policy",
+        "observedSha": snapshot.head_sha,
+        "source": f"track:{track}",
+        "reason": f"{track} track not in evidence.review.tracks",
+    }
+
+
 def _eval_local_review(
     policy: overlay.EvidenceConfig, snapshot: EvidenceSnapshot
 ) -> dict[str, Any]:
-    if snapshot.track == "micro":
-        return {
-            "id": "review",
-            "state": "skipped",
-            "severity": "ok",
-            "trust": "policy",
-            "observedSha": snapshot.head_sha,
-            "source": "track:micro",
-            "reason": "micro track skips pre-PR review",
-        }
+    skipped = _track_skip(policy, snapshot)
+    if skipped is not None:
+        return skipped
     if snapshot.receipts.corrupt:
         return {
             "id": "review",
@@ -714,7 +847,7 @@ def _eval_local_review(
             "source": "receipt:none",
             "reason": "no pre-PR review receipt recorded",
         }
-    latest: ReviewReceipt = snapshot.receipts.reviews[-1]
+    latest = _select_review(snapshot.receipts.reviews, snapshot.head_sha)
     source = f"receipt:{latest.file}"
     if latest.open_blockers > 0:
         return {
@@ -727,42 +860,54 @@ def _eval_local_review(
             "source": source,
             "reason": f"{latest.open_blockers} open blocker(s) recorded by {latest.reviewer}",
         }
-    if latest.reviewed_head == snapshot.head_sha or latest.fixed_through == snapshot.head_sha:
-        if not _same_base(latest.base_sha, snapshot.base_sha):
-            kind = "base_unbound" if latest.base_sha is None else "base_moved"
-            return {
-                "id": "review",
-                "state": "stale",
-                "severity": "error",
-                "trust": "declarative",
-                "observedSha": latest.reviewed_head,
-                "stalenessKind": kind,
-                "source": source,
-                "reason": f"review on {latest.reviewed_head[:12]} does not match current base ({kind})",
-            }
-        if latest.reviewed_head == snapshot.head_sha:
-            return {
-                "id": "review",
-                "state": "current",
-                "severity": "ok",
-                "trust": "declarative",
-                "observedSha": latest.reviewed_head,
-                "source": source,
-                "reason": f"reviewed by {latest.reviewer} on {latest.reviewed_head[:12]}",
-            }
+    if snapshot.head_sha in (latest.reviewed_head, latest.fixed_through):
+        return _review_on_head_item(latest, snapshot, source)
+    return _review_older_item(latest, snapshot, source)
+
+
+def _review_on_head_item(
+    latest: ReviewReceipt, snapshot: EvidenceSnapshot, source: str
+) -> dict[str, Any]:
+    if not _same_base(latest.base_sha, snapshot.base_sha):
+        kind = "base_unbound" if latest.base_sha is None else "base_moved"
         return {
             "id": "review",
-            "state": "fixes-after-review",
-            "severity": "warning",
+            "state": "stale",
+            "severity": "error",
             "trust": "declarative",
             "observedSha": latest.reviewed_head,
-            "fixedThrough": latest.fixed_through,
+            "stalenessKind": kind,
             "source": source,
-            "reason": (
-                f"reviewed on {latest.reviewed_head[:12]}, blocker fixes committed through "
-                f"{latest.fixed_through[:12]}"
-            ),
+            "reason": f"review on {latest.reviewed_head[:12]} does not match current base ({kind})",
         }
+    if latest.reviewed_head == snapshot.head_sha:
+        return {
+            "id": "review",
+            "state": "current",
+            "severity": "ok",
+            "trust": "declarative",
+            "observedSha": latest.reviewed_head,
+            "source": source,
+            "reason": f"reviewed by {latest.reviewer} on {latest.reviewed_head[:12]}",
+        }
+    return {
+        "id": "review",
+        "state": "fixes-after-review",
+        "severity": "warning",
+        "trust": "declarative",
+        "observedSha": latest.reviewed_head,
+        "fixedThrough": latest.fixed_through,
+        "source": source,
+        "reason": (
+            f"reviewed on {latest.reviewed_head[:12]}, blocker fixes committed through "
+            f"{latest.fixed_through[:12]}"
+        ),
+    }
+
+
+def _review_older_item(
+    latest: ReviewReceipt, snapshot: EvidenceSnapshot, source: str
+) -> dict[str, Any]:
     anchor = latest.fixed_through
     rel = snapshot.commit_relation(anchor, snapshot.head_sha)
     if rel == "unknown":
@@ -870,6 +1015,8 @@ def _eval_older_fixes_after_review(
 
 def _review_line_verdict(line: str, base_sha: str | None) -> str | None:
     result = _result_text(line)
+    if _PENDING_RESULT.search(result):
+        return "pending"
     if _FAIL_RESULT.search(result):
         return "fail"
     if _CLEAN_REVIEW_LINE.search(result):
@@ -902,6 +1049,16 @@ def _plain_review_head_item(
             "observedSha": snapshot.head_sha,
             "source": f"body:{heading}",
             "reason": f"`{heading}` records a failed review on HEAD {snapshot.head_sha[:12]}",
+        }
+    if verdict == "pending":
+        return {
+            "id": "review",
+            "state": "missing",
+            "severity": "error",
+            "trust": "self-reported",
+            "observedSha": None,
+            "source": f"body:{heading}",
+            "reason": f"`{heading}` records review pending on HEAD {snapshot.head_sha[:12]}",
         }
     if verdict == "pass":
         return {
@@ -1014,7 +1171,7 @@ def _eval_pr_body_review(
             "reason": f"PR body has no `{heading}` section",
         }
     lines = [line for section in sections for line in section]
-    review_lines = [line for line in lines if _REVIEW_LINE.search(line)]
+    review_lines = [line for line in lines if _is_review_entry(line)]
     if not review_lines:
         return {
             "id": "review",
@@ -1055,6 +1212,9 @@ def _eval_pr_review(policy: overlay.EvidenceConfig, snapshot: EvidenceSnapshot) 
                 "reason": f"blocking label `{rev.block_label}` persists across pushes until cleared",
             }
 
+    skipped = _track_skip(policy, snapshot)
+    if skipped is not None:
+        return skipped
     if snapshot.author and any(
         snapshot.author.lower() == login.lower() for login in rev.skip_authors
     ):
@@ -1072,13 +1232,13 @@ def _eval_pr_review(policy: overlay.EvidenceConfig, snapshot: EvidenceSnapshot) 
 
 
 def _eval_local_items(
-    policy: overlay.EvidenceConfig, snapshot: EvidenceSnapshot
+    policy: overlay.EvidenceConfig, snapshot: EvidenceSnapshot, gate: str
 ) -> list[dict[str, Any]]:
-    ver_item = _eval_local_verification(policy, snapshot)
+    ver_item = _eval_local_verification(policy, snapshot, gate)
     rev_item = _eval_local_review(policy, snapshot)
     if snapshot.body is not None and policy.declared:
         if ver_item["severity"] != "error":
-            body_ver = _eval_pr_verification(policy, snapshot)
+            body_ver = _eval_pr_verification(policy, snapshot, gate)
             if body_ver["severity"] == "error":
                 ver_item = body_ver
         if rev_item["severity"] != "error" and rev_item["state"] != "skipped":
@@ -1089,16 +1249,24 @@ def _eval_local_items(
 
 
 def evaluate(
-    policy: overlay.EvidenceConfig, snapshot: EvidenceSnapshot
+    policy: overlay.EvidenceConfig, snapshot: EvidenceSnapshot, gate: str = DEFAULT_GATE
 ) -> tuple[dict[str, Any], int]:
-    """Pure evaluation of `verification` and `review` evidence. Zero I/O."""
+    """Pure evaluation of `verification` and `review` evidence at `gate`. Zero I/O.
+
+    The merge gate requires every step; the publish gate only the steps whose
+    `blocks` is `publish`. Steps the gate does not require carry `gate: merge`.
+    """
+    if gate not in GATES:
+        raise ValueError(f"unknown evidence gate `{gate}`")
     if snapshot.mode == "local":
-        items = _eval_local_items(policy, snapshot)
+        items = _eval_local_items(policy, snapshot, gate)
     else:
         items = [
-            _eval_pr_verification(policy, snapshot),
+            _eval_pr_verification(policy, snapshot, gate),
             _eval_pr_review(policy, snapshot),
         ]
+    if not _required_at(policy.review.blocks, gate):
+        items[1] = _defer_item(items[1])
 
     errors = [i for i in items if i["severity"] == "error"]
     if not policy.declared and snapshot.mode == "local":
@@ -1126,6 +1294,7 @@ def evaluate(
     payload: dict[str, Any] = {
         "schemaVersion": SCHEMA_VERSION,
         "mode": snapshot.mode,
+        "gate": gate,
         "configured": policy.declared,
         "status": status,
         "target": target,
@@ -1351,7 +1520,9 @@ def _load_pr_policy(
     return config, policy_commit
 
 
-def collect_github(ref: str, repo: Path) -> tuple[overlay.EvidenceConfig, EvidenceSnapshot, Fence]:
+def collect_github(
+    ref: str, repo: Path, track: str | None = None
+) -> tuple[overlay.EvidenceConfig, EvidenceSnapshot, Fence]:
     pull = pr.parse_ref(ref, repo)
     pr_node, commits, raw_labels = _fetch_pr_node(pull)
 
@@ -1385,6 +1556,7 @@ def collect_github(ref: str, repo: Path) -> tuple[overlay.EvidenceConfig, Eviden
         labels=clean_labels,
         pr_commits=commits,
         commit_relation=lambda a, b: classify_commits_since(repo, a, b, base_sha),
+        track=track,
     )
     return policy, snapshot, fence
 
@@ -1394,18 +1566,31 @@ def collect_github(ref: str, repo: Path) -> tuple[overlay.EvidenceConfig, Eviden
 PR_EVIDENCE_HELP = """\
 Usage:
   sdlc-tools pr evidence --base <ref> [--body-file <path>] [--track <track>]
+    [--gate publish|merge] [--repo <path>]
+  sdlc-tools pr evidence <pr-ref> [--track <track>] [--gate publish|merge]
     [--repo <path>]
-  sdlc-tools pr evidence <pr-ref> [--repo <path>]
 
   Check whether verification and review evidence match the current commit.
   Passing `--base` runs in local mode against append-only receipts stored
   under `git rev-parse --git-path sdlc/evidence`. Passing a PR number or URL
   runs in PR mode using the target base commit's `.ai/sdlc/overlay.yaml`.
 
+  `--gate` (default `publish`) names the gate being checked. `merge` requires
+  every verification phase and the review on the current commit. `publish`
+  requires only the steps whose `blocks` is `publish`, the default, so a
+  repo without `blocks: merge` steps gets the same result at both gates.
+  At the publish gate a `blocks: merge` step never fails the check and
+  carries `gate: merge`: a current result keeps its state, a blocked one
+  keeps `blocked` with severity `warning`, and anything else is reported as
+  `pending` with severity `ok`. Review is skipped when `--track` is not in
+  `evidence.review.tracks`, in either mode; without `--track` it is
+  required. A PR body line `<step> → pending on <sha>`
+  counts as pending, never as a pass.
+
 Output:
-  JSON object with `schemaVersion`, `mode`, `configured`, `status`, `target`
-  and `items` (`verification` and `review`), plus sanitization fields in PR
-  mode.
+  JSON object with `schemaVersion`, `mode`, `gate`, `configured`, `status`,
+  `target` and `items` (`verification` and `review`), plus sanitization
+  fields in PR mode. Verification phases list their `blocks` and `after`.
 
 Exit codes:
   0  Every required item passed, or local mode with no `evidence:` block.
@@ -1476,8 +1661,10 @@ _ITEM_SCHEMA: dict[str, Any] = {
                 "unknown",
                 "skipped",
                 "fixes-after-review",
+                "pending",
             ],
         },
+        "gate": {"type": "string", "enum": ["merge"]},
         "severity": {"type": "string", "enum": ["ok", "warning", "error"]},
         "trust": {
             "type": "string",
@@ -1507,8 +1694,11 @@ _ITEM_SCHEMA: dict[str, Any] = {
                     "name": {"type": "string"},
                     "state": {"type": "string"},
                     "observedSha": {"type": ["string", "null"]},
+                    "blocks": {"type": "string", "enum": list(GATES)},
+                    "after": {"type": ["string", "null"]},
+                    "gate": {"type": "string", "enum": ["merge"]},
                 },
-                "required": ["name", "state", "observedSha"],
+                "required": ["name", "state", "observedSha", "blocks", "after"],
                 "additionalProperties": False,
             },
         },
@@ -1523,6 +1713,7 @@ PR_EVIDENCE_SCHEMA: dict[str, Any] = {
     "properties": {
         "schemaVersion": {"type": "integer", "const": SCHEMA_VERSION},
         "mode": {"type": "string", "enum": ["local", "pr"]},
+        "gate": {"type": "string", "enum": list(GATES)},
         "configured": {"type": "boolean"},
         "status": {"type": "string", "enum": ["pass", "fail", "unknown", "unconfigured"]},
         "target": {
@@ -1543,7 +1734,7 @@ PR_EVIDENCE_SCHEMA: dict[str, Any] = {
         "items": {"type": "array", "items": _ITEM_SCHEMA},
         **REPORT_SCHEMA,
     },
-    "required": ["schemaVersion", "mode", "configured", "status", "target", "items"],
+    "required": ["schemaVersion", "mode", "gate", "configured", "status", "target", "items"],
     "additionalProperties": False,
 }
 
@@ -1577,7 +1768,7 @@ def run_pr_evidence(args: list[str]) -> int:
         "pr evidence",
         args,
         optional=("pr",),
-        options=("--base", "--body-file", "--track", "--repo"),
+        options=("--base", "--body-file", "--track", "--gate", "--repo"),
     )
     repo = (
         repo_root(Path(parsed.options["--repo"]))
@@ -1592,6 +1783,12 @@ def run_pr_evidence(args: list[str]) -> int:
             f"pr evidence: --track must be one of {', '.join(TRACKS)}, got `{track}`",
             f"pass --track with one of: {', '.join(TRACKS)}",
         )
+    gate = parsed.options.get("--gate", DEFAULT_GATE)
+    if gate not in GATES:
+        raise UsageError(
+            f"pr evidence: --gate must be one of {', '.join(GATES)}, got `{gate}`",
+            f"pass --gate with one of: {', '.join(GATES)}",
+        )
     if base_ref is not None and parsed.positionals:
         raise UsageError(
             "pr evidence: pass either `--base <ref>` for local mode or `<pr-ref>` for PR mode, not both",
@@ -1605,15 +1802,15 @@ def run_pr_evidence(args: list[str]) -> int:
     if base_ref is not None:
         body_file = Path(body_opt) if body_opt is not None else None
         policy, snapshot = collect_local(repo, base_ref=base_ref, body_file=body_file, track=track)
-        payload, code = evaluate(policy, snapshot)
+        payload, code = evaluate(policy, snapshot, gate)
     else:
-        if body_opt is not None or track is not None:
+        if body_opt is not None:
             raise UsageError(
-                "pr evidence: --body-file and --track apply only with --base",
-                "omit --body-file and --track in PR mode",
+                "pr evidence: --body-file applies only with --base",
+                "omit --body-file in PR mode",
             )
-        policy, snapshot, fence = collect_github(parsed.positionals[0], repo)
-        payload, code = evaluate(policy, snapshot)
+        policy, snapshot, fence = collect_github(parsed.positionals[0], repo, track=track)
+        payload, code = evaluate(policy, snapshot, gate)
         payload.update(fence.report())
     print(json.dumps(payload, indent=2, ensure_ascii=False))
     return code

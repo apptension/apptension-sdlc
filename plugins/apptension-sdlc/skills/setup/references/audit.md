@@ -58,8 +58,8 @@ in [release-age.md](release-age.md#check), and map its roll-up:
 For `project-verification-skill`, the path probe is a candidate search
 only: an unrelated skill is no evidence the project can be driven.
 
-1. Resolve the optional `Verification skill` row in `CLAUDE.md` or
-   `AGENTS.md` first.
+1. Resolve the optional `Verification skill` row of the bindings
+   `uv run --project "$T" sdlc-tools bindings` prints first.
 2. Otherwise inspect `.agents/skills`, `.claude/skills`, `.cursor/skills`,
    `.codex/skills` and `.opencode/skills`. A usable candidate has
    frontmatter with `name` and `description`, Launch and Drive sections, a
@@ -92,7 +92,8 @@ under any name, or as a section of its agent-instruction file, so the path
 probe is a candidate search only.
 
 1. **The row first.** Resolve the `Product vision` or `Code conventions`
-   row in `CLAUDE.md` or `AGENTS.md`. Every path it names exists: the
+   row of the bindings `uv run --project "$T" sdlc-tools bindings` prints.
+   Every path it names exists: the
    entry is `present` and the row stands. A path that no longer exists, or
    a `<file>#<Heading>` whose heading is gone: `unknown`, naming that
    path. The row is kept, and nothing is drafted until a human fixes it.

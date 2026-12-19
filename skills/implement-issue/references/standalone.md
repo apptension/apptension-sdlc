@@ -2,7 +2,7 @@
 
 Read before step 1 when `dev-flow` did not invoke this run.
 
-A standalone run asks at most one question before the draft PR is open:
+A standalone run asks at most one question before the pull request is open:
 the execution method, before step 3, when a design-track plan splits into
 multiple independent tasks and the harness supports subagents.
 After that answer, a stop is a report, never a question: it ends the run
@@ -40,7 +40,7 @@ with what stopped it and what the human does next.
 
 On the micro track, a change leaving its named surface:
 
-1. Commit the work so far, a Conventional Commit saying what it does.
+1. Commit the work so far, by step 9's commit convention, saying what it does.
 2. Leave the branch local and unpushed.
 3. Stop and report what left the surface.
 

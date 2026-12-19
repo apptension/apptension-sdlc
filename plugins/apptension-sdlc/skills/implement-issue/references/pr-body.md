@@ -46,9 +46,10 @@ Write three parts from its output:
 | **Parts** | One line per name on the Map: what a user, an operator or a caller notices before and after the change, in product words. Paths and code names stay out of this part. The command cannot write it: read the diff |
 | **Files** | A collapsed `<details>` block. Every path in `paths`, grouped under the Map's names, with the `unmapped` paths under `Other`. Then a `Contracts` line and a `Migrations` line, each listing its `matched` paths, or `none`, and marked `default` or `overlay` from its `source` |
 
-In Files, a lockfile, and a directory the bindings file names as generated,
-is one line with its file count. Each entry of `errors` is one line there
-too, as `path: message`, and the section still ships.
+In Files, a lockfile, and a directory the repo's instructions file
+(`CLAUDE.md` or `AGENTS.md`) names as generated, is one line with its file
+count. Each entry of `errors` is one line there too, as `path: message`,
+and the section still ships.
 
 Use one name per part: the name on the Map heads its line in Parts and its
 group in Files.

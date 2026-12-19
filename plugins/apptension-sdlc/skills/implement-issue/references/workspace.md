@@ -60,9 +60,19 @@ reports is this step's failure.
 
 ## 3. Cut the branch
 
+In a borrowed worktree, read its current branch first. Empty output means
+a detached `HEAD`:
+
+```bash
+git branch --show-current
+```
+
+The first row that holds decides:
+
 | Case | Do |
 |---|---|
 | Standalone, and the ticket has a local branch from a stopped run | Switch to it and cut none, per [standalone.md](standalone.md#resuming-a-stopped-run) |
+| Borrowed worktree, the `policy.orchestratorBranch` value `sdlc-tools bindings` prints reads `keep`, and the current branch is neither detached nor the integration branch | Stay on that branch and cut none. The orchestrator named it, and the pull request opens from it |
 | Borrowed worktree | Stay in it and add no worktree. Cut the branch in place, with the main checkout's commands, and leave the owner's branch as it is |
 | Another issue is in progress in the checkout, the tree cannot be made clean, or the change is broad enough to want a throwaway workspace | Add a worktree |
 | Otherwise | Stay in the main checkout |
@@ -81,8 +91,9 @@ git worktree add ../<slug> -b <type>/<slug> --no-track origin/<integration branc
 ```
 
 A new worktree starts with no dependencies installed. Install them in it
-with the repo's own install commands, as its bindings file describes,
-before step 6. Done when those commands exit 0 in the worktree.
+with the repo's own install commands, as its instructions file
+(`CLAUDE.md` or `AGENTS.md`) describes, before step 6. Done when those
+commands exit 0 in the worktree.
 
 Always pass `--no-track`: the upstream is set only by step 9's
 `git push -u origin HEAD`.

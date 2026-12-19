@@ -22,7 +22,6 @@ Written: the "### Dev flow bindings" table in CLAUDE.md: this
   Files, all uncommitted:
     CLAUDE.md
     .github/ISSUE_TEMPLATE/task.yml
-    .ai/cezar/config.json, stays on this machine: git ignores it
 
 Filed: one issue per missing piece, in this repo's tracker
   #42 issue-template: a form for filing issues that asks for acceptance

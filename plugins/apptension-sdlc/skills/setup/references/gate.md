@@ -8,8 +8,8 @@ look at the file named, and a wrong name defeats that.
 
 ## Rows the gate asks about
 
-Ask each of `Board`, `Stack`, `Branching model`, `CI provider` and `Task
-orchestrator` that step 1 left `unknown`, one line each, before the approve prompt. Every
+Ask each of `Board`, `Stack`, `Branching model` and `CI provider` that
+step 1 left `unknown`, one line each, before the approve prompt. Every
 other `unknown` row goes to the `Could not determine` line. Ask `Manual
 review trigger` when `Automated reviewer` is `unknown` and no row carried
 over. Ask `Board` also when a carried row names a project and no view:
@@ -51,11 +51,6 @@ CI provider: setup found no CI configuration it knows. If CI runs here
 through another provider, name it. If no CI runs on pull requests at all,
 answer `none`: the PR-checks loop then counts a pull request with no checks
 as green. Answer `unknown`, the default, to leave it unknown.
-Task orchestrator: do you want to hand issues off to run unattended? A dispatched
-issue is taken to a draft PR without holding your session open, on your own
-subscription, on this machine or a server you own. `cezar` is the orchestrator
-this SDLC supports; `none` leaves every issue worked in a live session, as now.
-(cezar / none, default none)
 Auto-merge: should a pull request that passes every check merge on its
 own? With on, the PR-checks loop arms GitHub's auto-merge on a pull
 request whose CI is green, whose automated review raised nothing blocking,
@@ -91,13 +86,9 @@ reviews every push, so the PR-checks loop no longer waits for you to start a
 round. Re-add the row by hand if that reviewer still needs a comment.
 ```
 
-**Task orchestrator is a closed choice.** The other rows ask for facts
-with unbounded answers. This one asks a preference with a known answer
-set, so it offers the options. A name outside the set is recorded verbatim,
-since the row is not Cezar-specific, and the gate says nothing can
-configure it yet.
-
-**`Auto-merge` is a closed choice too.** `on` or `off` writes the row,
+**`Auto-merge` is a closed choice.** The other rows ask for facts with
+unbounded answers. This one asks a preference with a known answer set, so
+it offers the options. `on` or `off` writes the row,
 `| Auto-merge | <answer> |`, right after the `Automated review blocks
 merge` row, and no answer writes `off`, so a re-run does not ask again. A
 carried-over row with a value is never asked about or changed, whatever it
@@ -128,11 +119,10 @@ is unknown.` The row is written as answered either way: the PR-checks loop
 checks the same things before it arms, and a failing check leaves the pull
 request in draft for a person to merge.
 
-**`none` is an answer.** Answering `none` writes `none`. It dispatches
-nothing, like `unknown`, but `unknown` brings the question back on every
-re-run and `none` records a settled decision. `CI provider` has the same
-fourth state: `none` is a human's confirmation that no CI runs, which
-`unknown` never is. These two rows alone have it.
+**`none` is an answer for `CI provider`.** Answering `none` writes
+`none`: a human's confirmation that no CI runs, which `unknown` never is.
+`unknown` brings the question back on every re-run, and `none` records a
+settled decision.
 
 ### The E2E question
 
@@ -143,7 +133,7 @@ in the session:
 |---|---|
 | A bound suite whose `testDir` resolves outside the repo root | Ask nothing. The `Could not determine` line names its config |
 | A bound suite | Print `E2E suite: <spec dir>, from ### E2E bindings` under the bindings table, and ask nothing |
-| No bound suite | Ask the question below, beside the Task orchestrator question |
+| No bound suite | Ask the question below, beside the other gate questions |
 
 ```
 E2E tests: no end-to-end test suite is bound to this repo yet. A yes runs
@@ -238,7 +228,7 @@ Already filed, skipping: automated-review-workflow (an automated code
 Could not determine: board, not answered above, so no card gets moved
   until a row names one
 
-Three things happen if you confirm.
+Two things happen if you confirm.
 
 This repo's CLAUDE.md gains a "### Dev flow bindings" section: a short
 table of this repo's own values (default branch, the commands that verify
@@ -247,15 +237,10 @@ guessing at them. It goes into your working tree uncommitted. The end of
 the run offers to land it, and anything else the run writes, on a branch
 with a draft pull request.
 
-The 4 issues above are filed in this repo's tracker.
+And the 4 issues above are filed in this repo's tracker.
 
-And this repo's task orchestrator, Cezar, is configured on this machine:
-.ai/cezar/config.json is written from those bindings, its base branch
-taken from the branching model above. That directory is git-ignored, so it
-does not arrive with a clone. The file is shown before it is written.
-
-Write the CLAUDE.md table, file these 4, and configure Cezar? (yes /
-drop some / edit a title / no, default yes)
+Write the CLAUDE.md table and file these 4? (yes / drop some / edit a
+title / no, default yes)
 
   drop some, edit a title: revise the issue list above. Neither touches
   the CLAUDE.md table, which is written exactly as printed, or not at all.
@@ -265,21 +250,15 @@ Every row carries `repo-setup` beside its area label: dedup and every
 re-run key on it.
 
 **Every gate variant names every write it releases**, in the order they
-are written: bindings, issues, E2E scaffold, guardrail hooks,
-orchestrator. A new variant inherits the rule.
+are written: bindings, issues, E2E scaffold, guardrail hooks. A new
+variant inherits the rule.
 
 | Effect | Named when |
 |---|---|
 | Bindings | Always |
 | Issues | The tracker is GitHub Issues |
-| Orchestrator | The `Task orchestrator` row names a supported orchestrator and this machine is not configured to what the bindings derive. That covers the developer who just answered and every later clone |
 | E2E scaffold | The E2E question was answered yes |
 | Guardrail hooks | The hooks question was answered yes. [hooks.md](hooks.md#the-question) holds its sentence |
-
-The orchestrator sentence never says *because you named Cezar*: most
-readers cloned a repo where someone else did. A `none`, `unknown` or
-absent row, or a machine already configured to match, leaves the effect
-out.
 
 The E2E effect has two wordings, picked by step 2's `present` or `absent`
 for `apptension-e2e-testing`:
@@ -340,11 +319,11 @@ Write the CLAUDE.md table? (yes / no, default yes)
 ```
 
 Under Jira the prompt also names the server entry, per
-[jira.md](jira.md#the-bindings-only-prompt). The orchestrator, E2E and
-guardrail hooks effects apply on the same terms as the GitHub variant, and
-the question names each one that applies, such as `Write the CLAUDE.md
-table and configure Cezar?` or `Write the CLAUDE.md table, set up E2E and
-turn on the guardrail hooks?`.
+[jira.md](jira.md#the-bindings-only-prompt). The E2E and guardrail
+hooks effects apply on the same terms as the GitHub variant, and the
+question names each one that applies, such as `Write the CLAUDE.md table
+and set up E2E?` or `Write the CLAUDE.md table, set up E2E and turn on the
+guardrail hooks?`.
 
 `yes` runs the effects named, and no `gh` call goes to the tracker: not
 the label create, not an issue. `no` writes nothing. There is no `edit`:

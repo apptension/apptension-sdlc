@@ -8,10 +8,9 @@ argument-hint: "[target path]"
 
 Sets up a **self-contained Playwright e2e package under the chosen suite
 location** (default `e2e/web/`): its own `package.json` + scripts,
-`playwright.config.ts`, saved auth state, and test dirs all live there. A
-`### E2E bindings` section in the repo's bindings file (`CLAUDE.md`, or
-`AGENTS.md` when the repo keeps one and has no `CLAUDE.md`) records the
-location and every other answer this skill asks, so a re-run reads them back
+`playwright.config.ts`, saved auth state, and test dirs all live there. The
+repo's `### E2E bindings` section records the location and every other answer
+this skill asks, so a re-run reads them back through [the tool](#the-tool)
 instead of asking again. Detect the repo's conventions, propose defaults,
 scaffold the structure and config, then install Playwright and its browsers
 **inside the suite location**. Never run a discovered bootstrap script
@@ -26,13 +25,41 @@ to disable the bundled one so only yours remains.
 
 Paths below are relative to this skill's own directory.
 
+## The tool
+
+The E2E bindings come from `sdlc-tools`, which ships in `tools/sdlc-tools/`
+beside this `SKILL.md`. When that directory is absent, **stop** and say
+`apptension-e2e-testing` has to be reinstalled, because the install is
+broken. It runs under `uv` 0.9.17 or later with Python 3.12 or later; when
+`uv run` cannot start for want of either, **stop** and name the missing one.
+
+```bash
+T=<the directory holding this SKILL.md>/tools/sdlc-tools
+uv run --project "$T" sdlc-tools bindings --section "E2E bindings" <target path>
+```
+
+**The E2E bindings** are the `rows` it prints, keyed by label. A label
+missing from `rows` is an absent row, and `found: false` means the repo has
+no `### E2E bindings` section. A value prints as written, so strip its
+backticks: `` `services/e2e` `` is passed as `services/e2e`. The tool is the
+one reader of bindings, wherever a repo stores them. Without `--section` it
+prints the `### Dev flow bindings` rows the same way.
+
+**The write target** for the section is the file at the tool's `path`, a
+path from the top level of `<target path>`'s repository. With `found: true`
+it is the file the section came from, which may be a nested `AGENTS.md`.
+With `found: false` it is the file a new section goes in, in `<target path>`
+itself: `CLAUDE.md`, or `AGENTS.md` when the directory keeps one and has no
+`CLAUDE.md`. The next read starts at `<target path>`, so it finds the
+section there.
+
 ## Steps
 
 A run that kept the stub at step 7 named the keys to fill, so the run after it
-may have only the login left to do. Check for that first when the bindings
-file has a `### E2E bindings` section. Without one, start at step 1, because
-step 6 writes the section that binds the suite. Read the section's `Location`
-row, then run:
+may have only the login left to do. Check for that first when
+[the tool](#the-tool) prints `found: true`. With `found: false`, start at
+step 1, because step 6 writes the section that binds the suite. Read the
+E2E bindings' `Location` row, then run:
 
 ```bash
 node scripts/write-auth-setup.mjs <target path> --check --location <location>
@@ -189,11 +216,8 @@ It writes nothing, and it prints key names, never a value. Read `status`:
      anchored here, not at the repo root — confirm or re-run with the
      repo root as the target."
 
-   **Re-run behaviour.** Resolve the bindings file with
-   `resolveBindingsFile(repoRoot)` from `scripts/bindings.mjs`
-   (`CLAUDE.md`, or `AGENTS.md` when the repo keeps one and has no
-   `CLAUDE.md`). When that file already carries a `### E2E bindings`
-   section, read its rows and pre-fill them into the summary instead of
+   **Re-run behaviour.** Read [the E2E bindings](#the-tool). When the tool
+   prints `found: true`, pre-fill its rows into the summary instead of
    proposing fresh defaults. Let the human **edit** each value, not only
    confirm the set. When a newer plugin version introduced a binding the
    section lacks, surface it and prompt for it additively — never drop a
@@ -208,15 +232,14 @@ It writes nothing, and it prints key names, never a value. Read `status`:
    run is declined or interrupted before the section is written.
 
    **Migration (first run only).** When a repo-root `.e2e-scaffold.json`
-   exists and the bindings file has no `### E2E bindings` section yet,
-   read the manifest and render the section from it with
-   `manifestToBindingsSection` (`scripts/bindings.mjs`), then fold its
+   exists and the tool prints `found: false`, read the manifest and render
+   the section from it with `manifestToBindingsSection` (`scripts/bindings.mjs`), then fold its
    rows into the pre-filled summary in place of a fresh proposal — the
    human still edits and approves as in any other re-run.
 
    **Write after the gate.** The section is composed here but written to
-   the bindings file only after the human approves the summary, mirroring
-   `apptension-sdlc:setup`'s write-after-gate — step 6 is what releases it
+   [the write target](#the-tool) only after the human approves the
+   summary, mirroring `apptension-sdlc:setup`'s write-after-gate — step 6 is what releases it
    to disk, alongside the scaffold. Step 6 renders the section with
    `scripts/bindings.mjs` from the approved answers and writes that
    output under the same target-file rule as `apptension-sdlc:setup`'s
@@ -698,8 +721,8 @@ It writes nothing, and it prints key names, never a value. Read `status`:
    detected one or the human's override. Omit it only when the human
    confirmed an unpinned install. The script prints the section, heading
    included, and exits 1 without `--location` or on a `--convention`
-   other than `pom` or `flat`. Write its output to the resolved bindings
-   file unchanged: as a new section when the file has none, or in place
+   other than `pom` or `flat`. Write its output to
+   [the write target](#the-tool) unchanged: as a new section when the file has none, or in place
    of the whole existing section, per step 2's write rule. Every row in the section comes from
    this output, so a row the script omits is removed and reads as
    auto-detected on the next run. That is how an unpinned TypeScript
@@ -707,8 +730,10 @@ It writes nothing, and it prints key names, never a value. Read `status`:
    is what upserts the section, and deletes the manifest per its
    migration rule above.
 
-   Then record the suite in the same file's `### Dev flow bindings`
-   section, which `apptension-sdlc:setup` writes. When that section has an
+   Then record the suite in the `### Dev flow bindings` section, which
+   `apptension-sdlc:setup` writes. Read it with [the tool](#the-tool)
+   without `--section`; the file to edit is at its `path`, from the
+   repository's top level. Its exit 2 means a bindings row holds a value outside its list: **stop** and show its `error:` and `hint:` lines, so the human fixes the row. When it prints an
    `E2E` row and the status is `ok`, or `conform` with an empty
    `scaffold.missing`, set the row's value to the suite's spec dir: the
    `playwright.config`'s `testDir`, resolved from `<Location>` as Playwright
@@ -721,8 +746,8 @@ It writes nothing, and it prints key names, never a value. Read `status`:
    root leaves the row as it is: tell the human which config sets it. A `not adopted` row
    takes the spec dir too, because the suite now exists. Only the `E2E`
    row changes, and setup recomputes `Verification` on its next run.
-   Without that section or its `E2E` row, the `### E2E bindings` write is
-   the only change to the file, and setup adds the row on its next run.
+   With `found: false` or no `E2E` row, the `### E2E bindings` write is
+   the only change to the bindings, and setup adds the row on its next run.
    The rule is the same on a manual run and when setup runs this skill.
 
 7. **Draft a working login.** The scaffolder ships `auth.setup.ts` and
@@ -774,8 +799,8 @@ It writes nothing, and it prints key names, never a value. Read `status`:
 
    Pass `--location <chosen>` when the chosen suite location is not the
    default. The scripts do not read the `### E2E bindings` section — the
-   agent does, and threads the value on as `--location` — so it is not
-   recoverable automatically: pass it explicitly, as every earlier step does.
+   agent reads it through [the tool](#the-tool) and threads the value on as
+   `--location` — so it is not recoverable automatically: pass it explicitly, as every earlier step does.
 
    `--wait` is spliced verbatim into `page.waitForURL(<value>)` in the generated
    file, so it must be a quoted JS string or regex literal, not a bare glob —

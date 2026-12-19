@@ -42,7 +42,7 @@ Resolve this skill's directory. The runtime is
 directory holds the workflow and prompt. In a full plugin install the sibling
 skill sits at `../maintain-verification-skill/`.
 
-An isolated copy supplied by Cezar carries the runtime and templates and may
+An isolated copy of this skill's directory carries the runtime and templates and may
 omit the sibling skill. Pass an explicit `--maintenance-skill` path from an
 installed `maintain-verification-skill` directory when the sibling is absent.
 An existing target installation can provide the runtime at
@@ -61,12 +61,15 @@ Support GitHub Actions first. For another CI provider, report that scheduled
 verification maintenance is unsupported and stop without creating a GitHub
 workflow.
 
-Resolve these values from the repository and the operator:
+Resolve these values from the repository and the operator. The bindings
+are what `uv run --project "$T" sdlc-tools bindings` prints, `T` being
+`tools/sdlc-tools` beside this `SKILL.md`; with that directory absent, ask
+for each value they would settle. Exit 2 means a bindings row holds a value outside its list: **stop** and show its `error:` and `hint:` lines, so the human fixes the row.
 
 | Field | Rule |
 |---|---|
 | `target` | Use the selected project verification `SKILL.md`. Discovery inspects standard client skill roots, but an explicit binding may name another repository-local directory. A missing target is allowed so creation can land later; an invalid or ambiguous selection blocks installation. |
-| `integration_branch` | Read the integration branch from the repository's Dev flow bindings. Ask when the binding does not settle it. |
+| `integration_branch` | Read the integration branch from the bindings. Ask when the binding does not settle it. |
 | `repository` | Read the canonical `owner/name` with authenticated `gh`. |
 | `provider` | Preserve a valid installed choice on a re-run. For a new install, reuse a concrete `claude` or `codex` value from the `Automated reviewer` binding when it suits this job. Ask when neither source settles which paid provider to use. |
 | `schedule` | Propose `17 4 * * 1`, a weekly Monday run in UTC. Preserve an installed schedule on a re-run. |
